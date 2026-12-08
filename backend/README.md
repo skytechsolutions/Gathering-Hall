@@ -42,6 +42,10 @@ npm run create-admin -- --email admin@example.com --name "Administrator" --passw
 
 ---
 
+## Event checklist database update
+
+For an existing database using the current Prisma schema, apply [`database/migrations/002_event_checklists_and_tasks.sql`](./database/migrations/002_event_checklists_and_tasks.sql) once in pgAdmin's Query Tool before deploying the event task feature. It creates checklist, task, and template tables and backfills checklists for confirmed bookings. Then regenerate the Prisma client from the backend directory with `npm run prisma:generate`.
+
 ## 3. Running the Backend Server
 
 ```bash

@@ -10,6 +10,8 @@ import settingsRoutes from "./settings.routes.js";
 import staffRoutes from "./staff.routes.js";
 import ownerPaymentRoutes from "./ownerPayment.routes.js";
 import planRoutes from "./plan.routes.js";
+import checklistRoutes from "./checklist.routes.js";
+import activityRoutes from "./activity.routes.js";
 import { prisma } from "../config/prisma.js";
 import { apiSuccess, apiError } from "../utils/apiResponse.js";
 
@@ -42,5 +44,7 @@ router.use("/settings", settingsRoutes);
 router.use("/staff", staffRoutes);
 router.use("/owner-payments", ownerPaymentRoutes);
 router.use("/plans", planRoutes);
+router.use("/tasks", checklistRoutes);
+router.use("/activity", activityRoutes);
 
 export default router;

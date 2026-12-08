@@ -199,6 +199,10 @@ export class BookingService {
         },
       });
 
+      if (bookingStatus === BookingStatus.CONFIRMED) {
+        await tx.eventChecklist.create({ data: { bookingId: newBooking.id } });
+      }
+
       // 5. If advance amount paid, record initial payment
       if (advance > 0) {
         await tx.payment.create({
@@ -988,6 +992,12 @@ export class BookingService {
           holdExpiresAt: null, // Clear expiration once confirmed
           notes: data.notes || booking.notes,
         },
+      });
+
+      await tx.eventChecklist.upsert({
+        where: { bookingId: id },
+        update: {},
+        create: { bookingId: id },
       });
 
       await tx.bookingHistory.create({

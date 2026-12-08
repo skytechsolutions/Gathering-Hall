@@ -34,6 +34,12 @@ enum BookingStatus {
   EXPIRED
 }
 
+enum ChecklistTaskStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+}
+
 enum EventType {
   BARAT
   WALIMA
@@ -76,6 +82,11 @@ model User {
   customers     Customer[]
   refreshTokens RefreshToken[]
   auditLogs     AuditLog[]
+  checklistTemplates        ChecklistTemplate[] @relation("ChecklistTemplateOwner")
+  createdChecklistTemplates ChecklistTemplate[] @relation("ChecklistTemplateCreator")
+  assignedChecklistTasks    ChecklistTask[]     @relation("ChecklistTaskAssignee")
+  createdChecklistTasks     ChecklistTask[]     @relation("ChecklistTaskCreator")
+  completedChecklistTasks   ChecklistTask[]     @relation("ChecklistTaskCompleter")
 
   @@index([ownerId])
   @@map("users")
@@ -160,6 +171,7 @@ model Booking {
   payments         Payment[]
   refunds          Refund[]
   history          BookingHistory[]
+  eventChecklist   EventChecklist?
 
   @@index([hallId])
   @@index([customerId])
@@ -244,6 +256,62 @@ model BookingHistory {
 
   @@index([bookingId])
   @@map("booking_history")
+}
+
+model ChecklistTemplate {
+  id          String   @id @default(uuid())
+  ownerId     String
+  owner       User     @relation("ChecklistTemplateOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  name        String
+  tasks       Json
+  createdById String
+  createdBy   User     @relation("ChecklistTemplateCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  eventChecklists EventChecklist[]
+
+  @@unique([ownerId, name])
+  @@index([ownerId])
+  @@map("checklist_templates")
+}
+
+model EventChecklist {
+  id                String             @id @default(uuid())
+  bookingId         String             @unique
+  booking           Booking            @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  appliedTemplateId String?
+  appliedTemplate   ChecklistTemplate? @relation(fields: [appliedTemplateId], references: [id], onDelete: SetNull)
+  tasks             ChecklistTask[]
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+
+  @@map("event_checklists")
+}
+
+model ChecklistTask {
+  id              String              @id @default(uuid())
+  checklistId     String
+  checklist       EventChecklist      @relation(fields: [checklistId], references: [id], onDelete: Cascade)
+  title           String
+  description     String?
+  assignedStaffId String?
+  assignedStaff   User?               @relation("ChecklistTaskAssignee", fields: [assignedStaffId], references: [id], onDelete: SetNull)
+  dueDate         DateTime?           @db.Date
+  status          ChecklistTaskStatus @default(PENDING)
+  completedById   String?
+  completedBy     User?               @relation("ChecklistTaskCompleter", fields: [completedById], references: [id], onDelete: SetNull)
+  completedByName String?
+  completedAt     DateTime?
+  createdById     String
+  createdBy       User                @relation("ChecklistTaskCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+
+  @@index([checklistId])
+  @@index([assignedStaffId, status])
+  @@index([dueDate])
+  @@map("checklist_tasks")
 }
 
 model RefreshToken {
