@@ -1,73 +1,134 @@
+import Link from "next/link";
 import { requireRole } from "@/lib/auth/session";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
-import { setStaffActiveAction } from "@/lib/admin/actions";
 import { UserForm } from "./user-form";
-import { ResetPasswordButton } from "./reset-password-button";
-import { DeleteUserButton } from "./delete-user-button";
+import { PageHeader } from "@/components/ui/page-header";
+
+function StatusBadge({ active }: { active: boolean }) {
+  return (
+    <span className={`inline-flex rounded-full px-2.5 py-1 text-[11px] font-semibold ${active ? "bg-success-pale text-success-deep" : "bg-secondary-bg text-mute"}`}>
+      {active ? "Active" : "Deactivated"}
+    </span>
+  );
+}
 
 export default async function AdminPage() {
   await requireRole(["ADMIN"]);
   const supabase = await createSupabaseServerClient();
 
-  const { data: users } = await supabase
+  const { data: users, error } = await supabase
     .from("users")
     .select("id, full_name, email, username, phone, role, is_active, created_at")
     .order("created_at", { ascending: false });
 
+  if (error) {
+    throw new Error(`Could not load staff accounts: ${error.message}`);
+  }
+
+  const staffCount = (users ?? []).filter((user) => user.role === "STAFF").length;
+  const activeCount = (users ?? []).filter((user) => user.role === "STAFF" && user.is_active).length;
+
   return (
     <div className="space-y-6">
-      <div>
-        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary">Staff management</p>
-        <h1 className="mt-2 text-3xl font-bold text-ink">Manager Controls</h1>
-        <p className="mt-1 text-sm text-mute">There is no public sign-up. Create Admin or Staff accounts here.</p>
-      </div>
+      <PageHeader
+        eyebrow="Workspace administration"
+        title="Staff management"
+        description="Manage account access and review staff activity."
+      />
 
-      <UserForm />
-
-      <div className="overflow-hidden rounded-[32px] border border-hairline bg-canvas shadow-sm">
-        <div className="overflow-x-auto">
-          <table className="min-w-full text-left text-sm">
-            <thead className="bg-surface-card text-body">
-              <tr>
-                <th className="px-5 py-3.5 font-semibold">Name</th>
-                <th className="px-5 py-3.5 font-semibold">Login</th>
-                <th className="px-5 py-3.5 font-semibold">Role</th>
-                <th className="px-5 py-3.5 font-semibold">Status</th>
-                <th className="px-5 py-3.5 font-semibold">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(users ?? []).map((staff) => (
-                <tr key={staff.id} className="border-t border-hairline-soft align-top transition hover:bg-surface-soft">
-                  <td className="px-5 py-4 font-semibold text-ink">{staff.full_name}</td>
-                  <td className="px-5 py-4 text-body">{staff.role === "ADMIN" ? staff.email : staff.username}</td>
-                  <td className="px-5 py-4 text-body">{staff.role}</td>
-                  <td className="px-5 py-4">
-                    <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide ${staff.is_active ? "bg-success-pale text-success-deep" : "bg-secondary-bg text-body"}`}>
-                      {staff.is_active ? "Active" : "Deactivated"}
-                    </span>
-                  </td>
-                  <td className="px-5 py-4">
-                    <div className="flex flex-wrap items-start gap-2">
-                      {staff.role === "STAFF" ? (
-                        <>
-                          <form action={setStaffActiveAction.bind(null, staff.id, !staff.is_active)}>
-                            <button className="rounded-lg border border-hairline px-2 py-1 text-xs font-medium text-body hover:bg-surface-card">
-                              {staff.is_active ? "Deactivate" : "Reactivate"}
-                            </button>
-                          </form>
-                          <ResetPasswordButton userId={staff.id} />
-                        </>
-                      ) : null}
-                      <DeleteUserButton userId={staff.id} label={staff.full_name} />
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      <details className="rounded-xl border border-hairline bg-canvas">
+        <summary className="cursor-pointer list-none px-4 py-3 text-sm font-semibold text-ink marker:hidden">
+          Create an account
+          <span className="ml-2 text-xs font-normal text-mute">Staff sign in with a username; Admin accounts use email.</span>
+        </summary>
+        <div className="border-t border-hairline p-4">
+          <UserForm />
         </div>
-      </div>
+      </details>
+
+      <section className="space-y-4">
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-semibold text-ink">Accounts</h2>
+            <p className="mt-1 text-sm text-mute">
+              {staffCount} {staffCount === 1 ? "staff account" : "staff accounts"} · {activeCount} active
+            </p>
+          </div>
+        </div>
+
+        <div className="grid gap-3 sm:hidden">
+          {(users ?? []).map((account) => (
+            <article key={account.id} className="rounded-xl border border-hairline bg-canvas p-4">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <Link href={`/admin/${account.id}`} className="break-words font-semibold text-ink hover:text-primary">
+                    {account.full_name}
+                  </Link>
+                  <p className="mt-1 break-all text-xs text-mute">{account.email}</p>
+                </div>
+                <StatusBadge active={account.is_active} />
+              </div>
+              <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
+                <span className={`rounded-full px-2.5 py-1 font-semibold ${account.role === "ADMIN" ? "bg-primary/10 text-primary" : "bg-surface-card text-body"}`}>
+                  {account.role === "ADMIN" ? "Admin" : "Staff"}
+                </span>
+                {account.username ? <span className="text-mute">@{account.username}</span> : null}
+                {account.phone ? <span className="text-mute">{account.phone}</span> : null}
+              </div>
+              <div className="mt-3 border-t border-hairline-soft pt-3">
+                <Link href={`/admin/${account.id}`} className="text-xs font-semibold text-primary hover:underline">
+                  View account
+                </Link>
+              </div>
+            </article>
+          ))}
+          {(users ?? []).length === 0 ? (
+            <p className="rounded-xl border border-dashed border-hairline bg-canvas p-8 text-center text-sm text-mute">No accounts found.</p>
+          ) : null}
+        </div>
+
+        <div className="hidden overflow-hidden rounded-xl border border-hairline bg-canvas sm:block">
+          <div className="overflow-x-auto">
+            <table className="min-w-full text-left text-sm">
+              <thead className="bg-surface-soft text-xs font-medium text-mute">
+                <tr>
+                  <th className="px-4 py-3">Name</th>
+                  <th className="px-4 py-3">Email / login</th>
+                  <th className="px-4 py-3">Role</th>
+                  <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3">Account</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(users ?? []).map((account) => (
+                  <tr key={account.id} className="border-t border-hairline-soft hover:bg-surface-soft">
+                    <td className="px-4 py-3">
+                      <Link href={`/admin/${account.id}`} className="font-semibold text-ink hover:text-primary">{account.full_name}</Link>
+                      {account.phone ? <p className="mt-0.5 text-xs text-mute">{account.phone}</p> : null}
+                    </td>
+                    <td className="px-4 py-3">
+                      <p className="text-body">{account.email}</p>
+                      {account.username ? <p className="mt-0.5 text-xs text-mute">@{account.username}</p> : null}
+                    </td>
+                    <td className="px-4 py-3">
+                      <span className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${account.role === "ADMIN" ? "bg-primary/10 text-primary" : "bg-surface-card text-body"}`}>
+                        {account.role === "ADMIN" ? "Admin" : "Staff"}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3"><StatusBadge active={account.is_active} /></td>
+                    <td className="px-4 py-3">
+                      <Link href={`/admin/${account.id}`} className="font-medium text-primary hover:underline">View</Link>
+                    </td>
+                  </tr>
+                ))}
+                {(users ?? []).length === 0 ? (
+                  <tr><td colSpan={5} className="px-4 py-8 text-center text-sm text-mute">No accounts found.</td></tr>
+                ) : null}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
     </div>
   );
 }

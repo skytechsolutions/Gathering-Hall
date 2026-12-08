@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 const PROTECTED_PATHS = ["/dashboard", "/bookings", "/customers", "/calendar", "/reports", "/admin", "/account"];
 
-export async function middleware(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const url = request.nextUrl.clone();
   const isProtectedPath = PROTECTED_PATHS.some((path) => url.pathname === path || url.pathname.startsWith(`${path}/`));
 

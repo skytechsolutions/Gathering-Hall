@@ -3,7 +3,13 @@
 import { useState } from "react";
 import { CustomerCombobox } from "@/components/customer-combobox";
 
-type Customer = { id: string; full_name: string; phone: string | null };
+type Customer = {
+  id: string;
+  full_name: string;
+  phone: string | null;
+  whatsapp_number?: string | null;
+  address?: string | null;
+};
 
 const inputClass = "w-full rounded-2xl border border-hairline px-3 py-2.5 text-sm text-ink outline-none transition focus:border-ink";
 const smallLabelClass = "mb-1 block text-xs font-semibold text-mute";

@@ -2,7 +2,13 @@
 
 import { useEffect, useRef, useState } from "react";
 
-type Customer = { id: string; full_name: string; phone: string | null };
+type Customer = {
+  id: string;
+  full_name: string;
+  phone: string | null;
+  whatsapp_number?: string | null;
+  address?: string | null;
+};
 
 export function CustomerCombobox({
   customers,
@@ -20,6 +26,7 @@ export function CustomerCombobox({
   const [selectedId, setSelectedId] = useState(defaultCustomerId ?? "");
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const selectedCustomer = customers.find((customer) => customer.id === selectedId);
 
   const trimmed = query.trim().toLowerCase();
   const filtered = trimmed === ""
@@ -72,11 +79,21 @@ export function CustomerCombobox({
                 onClick={() => selectCustomer(customer)}
                 className="block w-full px-3 py-2 text-left text-sm hover:bg-surface-card"
               >
-                <span className="font-medium text-ink">{customer.full_name}</span>
-                {customer.phone ? <span className="ml-2 text-xs text-mute">{customer.phone}</span> : null}
+                <span className="block font-medium text-ink">{customer.full_name}</span>
+                {customer.phone ? <span className="mt-0.5 block text-xs text-mute">{customer.phone}</span> : null}
+                {customer.address ? <span className="mt-0.5 block truncate text-xs text-mute">{customer.address}</span> : null}
               </button>
             ))
           )}
+        </div>
+      ) : null}
+      {selectedCustomer ? (
+        <div className="mt-3 rounded-xl border border-hairline-soft bg-surface-soft p-3">
+          <p className="text-xs font-semibold uppercase tracking-wide text-mute">Selected customer</p>
+          <p className="mt-1 text-sm font-semibold text-ink">{selectedCustomer.full_name}</p>
+          {selectedCustomer.phone ? <p className="mt-0.5 text-sm text-body">{selectedCustomer.phone}</p> : null}
+          {selectedCustomer.whatsapp_number ? <p className="mt-0.5 text-xs text-mute">WhatsApp: {selectedCustomer.whatsapp_number}</p> : null}
+          {selectedCustomer.address ? <p className="mt-1 text-xs text-mute">{selectedCustomer.address}</p> : null}
         </div>
       ) : null}
     </div>

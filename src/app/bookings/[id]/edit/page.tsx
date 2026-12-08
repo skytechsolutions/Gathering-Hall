@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { requireRole } from "@/lib/auth/session";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { PageHeader } from "@/components/ui/page-header";
 import { EditBookingForm } from "./edit-booking-form";
 
 type Props = {
@@ -12,7 +13,7 @@ export default async function EditBookingPage({ params }: Props) {
   const { id } = await params;
   const supabase = await createSupabaseServerClient();
 
-  const [{ data: booking }, { data: customers }] = await Promise.all([
+  const [{ data: booking, error: bookingError }, { data: customers, error: customersError }] = await Promise.all([
     supabase
       .from("bookings")
       .select(
@@ -20,8 +21,18 @@ export default async function EditBookingPage({ params }: Props) {
       )
       .eq("id", id)
       .single(),
-    supabase.from("customers").select("id, full_name, phone").order("full_name", { ascending: true }),
+    supabase.from("customers").select("id, full_name, phone, whatsapp_number, address").order("full_name", { ascending: true }),
   ]);
+
+  if (bookingError) {
+    if (bookingError.code === "PGRST116") {
+      notFound();
+    }
+    throw new Error(`Could not load booking: ${bookingError.message}`);
+  }
+  if (customersError) {
+    throw new Error(`Could not load customers: ${customersError.message}`);
+  }
 
   if (!booking) {
     notFound();
@@ -29,13 +40,11 @@ export default async function EditBookingPage({ params }: Props) {
 
   return (
     <div className="space-y-6">
-      <div>
-        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary">Bookings</p>
-        <h1 className="mt-2 text-3xl font-bold text-ink">Edit Booking {booking.booking_number}</h1>
-        <p className="mt-1 text-sm text-mute">
-          Change the date, shift, or event details. To confirm, reject, cancel, or delete this booking, use the actions on the Booking Register.
-        </p>
-      </div>
+      <PageHeader
+        eyebrow="Bookings"
+        title={`Edit booking ${booking.booking_number ?? ""}`.trim()}
+        description="Change the date, shift, or event details. To confirm, reject, cancel, or delete this booking, use the actions on the Bookings page."
+      />
 
       <EditBookingForm booking={booking} customers={customers ?? []} />
     </div>

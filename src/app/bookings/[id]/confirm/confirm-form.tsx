@@ -3,6 +3,7 @@
 import { useActionState, useState } from "react";
 import { useRouter } from "next/navigation";
 import { confirmBookingWithDetailsAction, type ActionState } from "@/lib/booking/actions";
+import { Button } from "@/components/ui/button";
 
 type Booking = {
   id: string;
@@ -17,8 +18,8 @@ type Booking = {
   notes: string | null;
 };
 
-const inputClass = "w-full rounded-2xl border border-hairline px-3 py-2.5 text-sm text-ink outline-none transition focus:border-ink";
-const labelClass = "mb-1 block text-sm font-semibold text-body";
+const inputClass = "w-full rounded-lg border border-hairline bg-canvas px-3 py-2.5 text-sm text-ink outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/10";
+const labelClass = "mb-1.5 block text-sm font-medium text-body";
 
 export function ConfirmForm({ booking }: { booking: Booking }) {
   const router = useRouter();
@@ -37,7 +38,7 @@ export function ConfirmForm({ booking }: { booking: Booking }) {
   const [state, formAction, pending] = useActionState<ActionState, FormData>(action, null);
 
   return (
-    <form action={formAction} className="max-w-2xl space-y-6 rounded-2xl border border-hairline bg-canvas p-4 shadow-sm sm:rounded-[32px] sm:p-6">
+    <form action={formAction} className="max-w-3xl space-y-6 rounded-xl border border-hairline bg-canvas p-4 sm:p-6">
       <input type="hidden" name="bookingId" value={booking.id} />
 
       <div className="grid gap-4 sm:grid-cols-2">
@@ -97,21 +98,20 @@ export function ConfirmForm({ booking }: { booking: Booking }) {
         <div className="rounded-2xl border border-error/20 bg-error/5 px-3 py-2 text-sm text-error">{state.error}</div>
       ) : null}
 
-      <div className="flex gap-3">
-        <button
+      <div className="flex flex-wrap gap-2">
+        <Button
           type="submit"
           disabled={pending}
-          className="rounded-2xl bg-success-deep px-5 py-2.5 text-sm font-bold text-white transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-70"
         >
           {pending ? "Confirming..." : "Confirm Booking"}
-        </button>
-        <button
+        </Button>
+        <Button
           type="button"
+          variant="secondary"
           onClick={() => router.push("/bookings")}
-          className="rounded-2xl bg-secondary-bg px-5 py-2.5 text-sm font-bold text-ink hover:bg-secondary-pressed"
         >
           Cancel
-        </button>
+        </Button>
       </div>
     </form>
   );

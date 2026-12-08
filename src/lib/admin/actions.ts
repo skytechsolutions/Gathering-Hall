@@ -88,11 +88,14 @@ export async function createUserAction(_prevState: CreateUserState, formData: Fo
   }
 
   const supabase = await createSupabaseServerClient();
-  await supabase.from("activity_logs").insert({
+  const { error: activityError } = await supabase.from("activity_logs").insert({
     user_id: admin.id,
     action: role === "ADMIN" ? "ADMIN_CREATED" : "STAFF_CREATED",
     details: { loginEmail, fullName, role },
   });
+  if (activityError) {
+    throw new Error(`Account created, but activity could not be recorded: ${activityError.message}`);
+  }
 
   revalidatePath("/admin");
   return { success: true, role, loginId: role === "ADMIN" ? loginEmail : (username as string) };
@@ -116,9 +119,13 @@ export async function resetStaffPasswordAction(userId: string, _prevState: Reset
 
   const supabase = await createSupabaseServerClient();
 
-  const { data: staff } = await supabase.from("users").select("auth_user_id, username, email").eq("id", userId).single();
-  if (!staff) {
-    return { error: "Staff not found." };
+  const { data: staff, error: staffError } = await supabase
+    .from("users")
+    .select("auth_user_id, username, email, role")
+    .eq("id", userId)
+    .single();
+  if (staffError || !staff || staff.role !== "STAFF") {
+    return { error: "Staff account not found." };
   }
 
   const supabaseAdmin = createSupabaseAdminClient();
@@ -127,11 +134,14 @@ export async function resetStaffPasswordAction(userId: string, _prevState: Reset
     return { error: error.message };
   }
 
-  await supabase.from("activity_logs").insert({
+  const { error: activityError } = await supabase.from("activity_logs").insert({
     user_id: admin.id,
     action: "STAFF_PASSWORD_RESET",
     details: { userId, username: staff.username ?? staff.email },
   });
+  if (activityError) {
+    throw new Error(`Password was reset, but activity could not be recorded: ${activityError.message}`);
+  }
 
   return { success: true };
 }
@@ -193,17 +203,74 @@ export async function setStaffActiveAction(userId: string, isActive: boolean): P
   const admin = await requireRole(["ADMIN"]);
   const supabase = await createSupabaseServerClient();
 
-  const { error } = await supabase.from("users").update({ is_active: isActive }).eq("id", userId);
+  const { data: target, error: targetError } = await supabase
+    .from("users")
+    .select("role, is_active")
+    .eq("id", userId)
+    .single();
+  if (targetError || !target || target.role !== "STAFF") {
+    throw new Error("Staff account not found.");
+  }
+
+  if (target.is_active === isActive) {
+    revalidatePath("/admin");
+    revalidatePath(`/admin/${userId}`);
+    return;
+  }
+
+  const { error } = await supabase.from("users").update({ is_active: isActive }).eq("id", userId).eq("role", "STAFF");
 
   if (error) {
     throw new Error(error.message);
   }
 
-  await supabase.from("activity_logs").insert({
+  const { error: activityError } = await supabase.from("activity_logs").insert({
     user_id: admin.id,
     action: isActive ? "STAFF_REACTIVATED" : "STAFF_DEACTIVATED",
     details: { userId },
   });
+  if (activityError) {
+    throw new Error(`Account status changed, but activity could not be recorded: ${activityError.message}`);
+  }
 
   revalidatePath("/admin");
+  revalidatePath(`/admin/${userId}`);
+}
+
+export type UpdateStaffState = { error: string } | { success: true } | null;
+
+export async function updateStaffDetailsAction(
+  userId: string,
+  _prevState: UpdateStaffState,
+  formData: FormData,
+): Promise<UpdateStaffState> {
+  const admin = await requireRole(["ADMIN"]);
+  const fullName = String(formData.get("fullName") ?? "").trim();
+  const phone = String(formData.get("phone") ?? "").trim();
+  if (!userId || !fullName) return { error: "Full name is required." };
+
+  const supabase = await createSupabaseServerClient();
+  const { data, error } = await supabase
+    .from("users")
+    .update({ full_name: fullName, phone: phone || null })
+    .eq("id", userId)
+    .eq("role", "STAFF")
+    .select("id")
+    .maybeSingle();
+
+  if (error) return { error: error.message };
+  if (!data) return { error: "Staff account not found." };
+
+  const { error: activityError } = await supabase.from("activity_logs").insert({
+    user_id: admin.id,
+    action: "STAFF_DETAILS_UPDATED",
+    details: { userId },
+  });
+  if (activityError) {
+    throw new Error(`Staff details were updated, but activity could not be recorded: ${activityError.message}`);
+  }
+
+  revalidatePath("/admin");
+  revalidatePath(`/admin/${userId}`);
+  return { success: true };
 }

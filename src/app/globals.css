@@ -2,50 +2,48 @@
 
 :root {
   /* Brand & accent */
-  --color-primary: #e60023;
-  --color-primary-pressed: #cc001f;
+  --color-primary: #b42332;
+  --color-primary-pressed: #912018;
 
   /* Surface */
   --color-canvas: #ffffff;
-  --color-surface-soft: #fbfbf9;
-  --color-surface-card: #f6f6f3;
-  --color-secondary-bg: #e5e5e0;
-  --color-secondary-pressed: #c8c8c1;
-  --color-hairline: #dadad3;
-  --color-hairline-soft: #e5e5e0;
+  --color-surface-soft: #f8fafc;
+  --color-surface-card: #f2f4f7;
+  --color-secondary-bg: #eaecf0;
+  --color-secondary-pressed: #d0d5dd;
+  --color-hairline: #e4e7ec;
+  --color-hairline-soft: #eaecf0;
 
   /* Text */
-  --color-ink: #000000;
-  --color-ink-soft: #211922;
-  --color-body: #33332e;
-  --color-charcoal: #262622;
-  --color-mute: #62625b;
-  --color-ash: #91918c;
-  --color-stone: #c8c8c1;
+  --color-ink: #101828;
+  --color-ink-soft: #20242b;
+  --color-body: #344054;
+  --color-charcoal: #1d2939;
+  --color-mute: #667085;
+  --color-ash: #98a2b3;
+  --color-stone: #d0d5dd;
 
   /* Semantic */
   --color-error: #9e0a0a;
   --color-error-deep: #cc001f;
   --color-success-deep: #103c25;
   --color-success-pale: #c7f0da;
-  --color-focus-outer: #435ee5;
+  --color-focus-outer: #1570ef;
 
-  /* Editorial accent (used sparingly, e.g. status badges) — design.md's
-     "Accent Pressed Blue", the system's one blue informational tone. */
-  --color-accent-blue: #617bff;
+  /* Informational accent */
+  --color-accent-blue: #175cd3;
 
-  /* Event-type tags on the calendar — one muted hue per event category,
-     kept low-saturation to stay inside the system's restrained palette. */
-  --color-event-barat: #4338ca;
-  --color-event-walima: #0f766e;
-  --color-event-mehndi: #b45309;
-  --color-event-mayoun: #c2410c;
-  --color-event-nikkah: #7c3aed;
-  --color-event-engagement: #be185d;
-  --color-event-dholki: #0891b2;
-  --color-event-birthday: #059669;
-  --color-event-corporate: #475569;
-  --color-event-other: #78716c;
+  /* Event types stay neutral; color is reserved for booking/task status. */
+  --color-event-barat: #475467;
+  --color-event-walima: #475467;
+  --color-event-mehndi: #475467;
+  --color-event-mayoun: #475467;
+  --color-event-nikkah: #475467;
+  --color-event-engagement: #475467;
+  --color-event-dholki: #475467;
+  --color-event-birthday: #475467;
+  --color-event-corporate: #475467;
+  --color-event-other: #475467;
 }
 
 @theme inline {
@@ -87,6 +85,36 @@
 body {
   background: var(--color-surface-soft);
   color: var(--color-body);
+}
+
+button,
+a,
+input,
+select,
+textarea {
+  -webkit-tap-highlight-color: transparent;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-focus-outer);
+  outline-offset: 2px;
+}
+
+@media (max-width: 639px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+  select,
+  textarea {
+    font-size: 16px;
+  }
+
+  input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+  select {
+    min-height: 44px;
+  }
+
+  textarea {
+    min-height: 6rem;
+  }
 }
 
 .tracking-display {

@@ -25,7 +25,7 @@ export async function getSlotAvailability(date: string, shift: BookingShift, exc
 
   let query = supabase
     .from("bookings")
-    .select("id, booking_number, status")
+    .select("id, booking_number, status, hold_expires_at")
     .eq("booking_date", date)
     .eq("shift", shift)
     .in("status", ["HOLD", "CONFIRMED"]);
@@ -34,14 +34,23 @@ export async function getSlotAvailability(date: string, shift: BookingShift, exc
     query = query.neq("id", excludeBookingId);
   }
 
-  const { data } = await query;
+  const { data, error } = await query;
+  if (error) {
+    throw new Error(`Could not check date availability: ${error.message}`);
+  }
 
-  if (!data || data.length === 0) {
+  const activeBookings = (data ?? []).filter(
+    (booking) =>
+      booking.status === "CONFIRMED" ||
+      (booking.status === "HOLD" && (!booking.hold_expires_at || new Date(booking.hold_expires_at) > new Date())),
+  );
+
+  if (activeBookings.length === 0) {
     return { status: "AVAILABLE" };
   }
 
-  const confirmed = data.find((booking) => booking.status === "CONFIRMED");
-  const held = confirmed ?? data[0];
+  const confirmed = activeBookings.find((booking) => booking.status === "CONFIRMED");
+  const held = confirmed ?? activeBookings[0];
 
   return {
     status: held.status as SlotStatus,
@@ -63,14 +72,23 @@ export type DateShiftAvailability = {
 export async function getDateAvailability(date: string): Promise<{ dayName: string; day: DateShiftAvailability; night: DateShiftAvailability }> {
   const supabase = await createSupabaseServerClient();
 
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from("bookings")
-    .select("id, booking_number, shift, status, event_type, customers(full_name)")
+    .select("id, booking_number, booking_date, shift, status, hold_expires_at, event_type, customers(full_name)")
     .eq("booking_date", date)
     .in("status", ["HOLD", "CONFIRMED"]);
 
+  if (error) {
+    throw new Error(`Could not load date availability: ${error.message}`);
+  }
+
   const buildShift = (shift: BookingShift): DateShiftAvailability => {
-    const matches = (data ?? []).filter((booking) => booking.shift === shift);
+    const matches = (data ?? []).filter(
+      (booking) =>
+        booking.shift === shift &&
+        (booking.status === "CONFIRMED" ||
+          (booking.status === "HOLD" && (!booking.hold_expires_at || new Date(booking.hold_expires_at) > new Date()))),
+    );
     if (matches.length === 0) {
       return { shift, status: "AVAILABLE" };
     }
@@ -99,12 +117,16 @@ export async function getMonthAvailability(year: number, month: number) {
   const endDate = new Date(year, month, 0).getDate();
   const end = `${year}-${String(month).padStart(2, "0")}-${String(endDate).padStart(2, "0")}`;
 
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from("bookings")
-    .select("id, booking_number, booking_date, shift, status, event_type")
+    .select("id, booking_number, booking_date, shift, status, hold_expires_at, event_type")
     .gte("booking_date", start)
     .lte("booking_date", end)
     .in("status", ["HOLD", "CONFIRMED"]);
+
+  if (error) {
+    throw new Error(`Could not load monthly availability: ${error.message}`);
+  }
 
   return data ?? [];
 }

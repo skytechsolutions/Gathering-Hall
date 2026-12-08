@@ -1,54 +1,81 @@
 import Link from "next/link";
-import { getCurrentUser } from "@/lib/auth/session";
+import { requireRole } from "@/lib/auth/session";
 import { isAdmin } from "@/lib/auth/permissions";
 import { signOutAction } from "@/lib/auth/actions";
+import { Button } from "@/components/ui/button";
+import { PageHeader } from "@/components/ui/page-header";
 import { ChangePasswordForm } from "./change-password-form";
 
 export default async function AccountPage() {
-  const user = await getCurrentUser();
-  const admin = isAdmin(user?.role);
+  const user = await requireRole(["ADMIN", "STAFF"]);
+  const admin = isAdmin(user.role);
 
   return (
-    <div className="space-y-6">
-      <div>
-        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary">Account</p>
-        <h1 className="mt-2 text-3xl font-bold text-ink">{user?.fullName}</h1>
-        <p className="mt-1 text-sm text-mute">{admin ? user?.email : `@${user?.username}`}</p>
-        <span className="mt-2 inline-flex rounded-full bg-surface-card px-3 py-1 text-xs font-bold uppercase tracking-wide text-body">
-          {user?.role === "ADMIN" ? "Admin" : "Staff"}
-        </span>
-      </div>
+    <div className="mx-auto max-w-3xl space-y-8">
+      <PageHeader
+        eyebrow="Account"
+        title={user.fullName}
+        description={admin ? user.email : user.username ? `@${user.username}` : undefined}
+        actions={(
+          <span className="inline-flex min-h-7 items-center rounded-full bg-surface-card px-2.5 text-xs font-semibold text-body">
+            {admin ? "Admin" : "Staff"}
+          </span>
+        )}
+      />
 
-      <div className="overflow-hidden rounded-[32px] border border-hairline bg-canvas shadow-sm">
-        {admin ? (
-          <>
-            <Link
-              href="/admin"
-              className="flex items-center justify-between border-b border-hairline-soft px-5 py-4 text-sm font-semibold text-ink transition hover:bg-surface-soft"
+      <section>
+        <h2 className="text-sm font-semibold text-ink">Account settings</h2>
+        <div className="mt-3 overflow-hidden rounded-xl border border-hairline bg-canvas">
+          <form action={signOutAction}>
+            <Button
+              type="submit"
+              variant="danger"
+              className="w-full justify-between rounded-none px-4 text-left"
             >
-              Staff Management
-              <span className="text-mute">→</span>
-            </Link>
-            <Link
-              href="/reports"
-              className="flex items-center justify-between px-5 py-4 text-sm font-semibold text-ink transition hover:bg-surface-soft"
-            >
-              Reports
-              <span className="text-mute">→</span>
-            </Link>
-          </>
-        ) : null}
+              Sign out
+              <span aria-hidden="true">→</span>
+            </Button>
+          </form>
+        </div>
+      </section>
 
-        <form action={signOutAction} className={admin ? "border-t border-hairline-soft" : ""}>
-          <button
-            type="submit"
-            className="flex w-full items-center justify-between px-5 py-4 text-left text-sm font-semibold text-error transition hover:bg-error/5"
+      <section className="md:hidden">
+        <h2 className="text-sm font-semibold text-ink">Quick links</h2>
+        <div className="mt-3 divide-y divide-hairline rounded-xl border border-hairline bg-canvas">
+          <Link
+            href="/dashboard/upcoming"
+            className="flex min-h-12 items-center justify-between px-4 text-sm font-medium text-ink transition hover:bg-surface-soft"
           >
-            Logout
-            <span>→</span>
-          </button>
-        </form>
-      </div>
+            Upcoming events
+            <span className="text-mute">→</span>
+          </Link>
+          {admin ? (
+            <>
+              <Link
+                href="/activity"
+                className="flex min-h-12 items-center justify-between px-4 text-sm font-medium text-ink transition hover:bg-surface-soft"
+              >
+                Activity log
+                <span className="text-mute">→</span>
+              </Link>
+              <Link
+                href="/admin"
+                className="flex min-h-12 items-center justify-between px-4 text-sm font-medium text-ink transition hover:bg-surface-soft"
+              >
+                Staff management
+                <span className="text-mute">→</span>
+              </Link>
+              <Link
+                href="/reports"
+                className="flex min-h-12 items-center justify-between px-4 text-sm font-medium text-ink transition hover:bg-surface-soft"
+              >
+                Reports
+                <span className="text-mute">→</span>
+              </Link>
+            </>
+          ) : null}
+        </div>
+      </section>
 
       <ChangePasswordForm />
     </div>

@@ -4,8 +4,16 @@ import { useActionState, useState } from "react";
 import { useRouter } from "next/navigation";
 import { updateBookingAction, type ActionState } from "@/lib/booking/actions";
 import { CustomerCombobox } from "@/components/customer-combobox";
+import { BookingAvailabilityHint } from "@/components/booking-availability-hint";
+import { Button } from "@/components/ui/button";
 
-type Customer = { id: string; full_name: string; phone: string | null };
+type Customer = {
+  id: string;
+  full_name: string;
+  phone: string | null;
+  whatsapp_number?: string | null;
+  address?: string | null;
+};
 
 type Booking = {
   id: string;
@@ -24,13 +32,15 @@ type Booking = {
   notes: string | null;
 };
 
-const inputClass = "w-full rounded-2xl border border-hairline px-3 py-2.5 text-sm text-ink outline-none transition focus:border-ink";
-const labelClass = "mb-1 block text-sm font-semibold text-body";
+const inputClass = "w-full rounded-lg border border-hairline bg-canvas px-3 py-2.5 text-sm text-ink outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/10";
+const labelClass = "mb-1.5 block text-sm font-medium text-body";
 
 export function EditBookingForm({ booking, customers }: { booking: Booking; customers: Customer[] }) {
   const router = useRouter();
   const [maleWaiter, setMaleWaiter] = useState(booking.male_waiter_required);
   const [femaleWaiter, setFemaleWaiter] = useState(booking.female_waiter_required);
+  const [bookingDate, setBookingDate] = useState(booking.booking_date);
+  const [shift, setShift] = useState(booking.shift);
 
   async function action(_prevState: ActionState, formData: FormData): Promise<ActionState> {
     const result = await updateBookingAction(_prevState, formData);
@@ -44,7 +54,7 @@ export function EditBookingForm({ booking, customers }: { booking: Booking; cust
   const [state, formAction, pending] = useActionState<ActionState, FormData>(action, null);
 
   return (
-    <form action={formAction} className="max-w-2xl space-y-6 rounded-2xl border border-hairline bg-canvas p-4 shadow-sm sm:rounded-[32px] sm:p-6">
+    <form action={formAction} className="max-w-3xl space-y-6 rounded-xl border border-hairline bg-canvas p-4 sm:p-6">
       <input type="hidden" name="bookingId" value={booking.id} />
       <input type="hidden" name="existingStatus" value={booking.status} />
 
@@ -71,14 +81,25 @@ export function EditBookingForm({ booking, customers }: { booking: Booking; cust
         </div>
         <div>
           <label className={labelClass} htmlFor="bookingDate">Date</label>
-          <input id="bookingDate" name="bookingDate" type="date" required defaultValue={booking.booking_date} className={inputClass} />
+          <input
+            id="bookingDate"
+            name="bookingDate"
+            type="date"
+            required
+            value={bookingDate}
+            onChange={(event) => setBookingDate(event.target.value)}
+            className={inputClass}
+          />
         </div>
         <div>
           <label className={labelClass} htmlFor="shift">Day / Night</label>
-          <select id="shift" name="shift" required className={inputClass} defaultValue={booking.shift}>
+          <select id="shift" name="shift" required className={inputClass} value={shift} onChange={(event) => setShift(event.target.value)}>
             <option value="DAY">Day</option>
             <option value="NIGHT">Night</option>
           </select>
+        </div>
+        <div className="sm:col-span-2">
+          <BookingAvailabilityHint date={bookingDate} shift={shift} excludeBookingId={booking.id} />
         </div>
         <div>
           <label className={labelClass} htmlFor="guestCount">Guests</label>
@@ -120,21 +141,20 @@ export function EditBookingForm({ booking, customers }: { booking: Booking; cust
         <div className="rounded-2xl border border-error/20 bg-error/5 px-3 py-2 text-sm text-error">{state.error}</div>
       ) : null}
 
-      <div className="flex gap-3">
-        <button
+      <div className="flex flex-wrap gap-2">
+        <Button
           type="submit"
           disabled={pending}
-          className="rounded-2xl bg-primary px-5 py-2.5 text-sm font-bold text-white transition hover:bg-primary-pressed disabled:cursor-not-allowed disabled:opacity-70"
         >
           {pending ? "Saving..." : "Save Changes"}
-        </button>
-        <button
+        </Button>
+        <Button
           type="button"
+          variant="secondary"
           onClick={() => router.push("/bookings")}
-          className="rounded-2xl bg-secondary-bg px-5 py-2.5 text-sm font-bold text-ink hover:bg-secondary-pressed"
         >
           Cancel
-        </button>
+        </Button>
       </div>
     </form>
   );

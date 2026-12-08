@@ -5,25 +5,11 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { requireRole } from "@/lib/auth/session";
 import { enforceBookingMutation } from "@/lib/booking/booking-rules";
 import { getSlotAvailability, type BookingShift } from "@/lib/booking/availability";
-import { insertCustomer } from "@/lib/customers/db";
+import { findCustomerByPhone, insertCustomer } from "@/lib/customers/db";
 import type { BookingStatus } from "@/lib/auth/permissions";
+import { isBookingShift, isValidBookingDate } from "@/lib/booking/booking-state";
 
 export type ActionState = { error: string } | { success: true } | null;
-
-async function logActivity(
-  supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>,
-  userId: string,
-  bookingId: string,
-  action: string,
-  details: Record<string, unknown> = {},
-) {
-  await supabase.from("activity_logs").insert({
-    user_id: userId,
-    booking_id: bookingId,
-    action,
-    details,
-  });
-}
 
 async function resolveCustomerId(
   supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>,
@@ -38,15 +24,22 @@ async function resolveCustomerId(
   if (!newCustomerName) {
     return { error: "Select an existing customer or enter a new customer's name." };
   }
+  const newCustomerPhone = String(formData.get("newCustomerPhone") ?? "").trim();
+  if (await findCustomerByPhone(supabase, newCustomerPhone)) {
+    return { error: "A customer with this phone number already exists. Select the existing customer instead." };
+  }
 
   const { data: newCustomer, error } = await insertCustomer(supabase, {
     fullName: newCustomerName,
-    phone: String(formData.get("newCustomerPhone") ?? "").trim(),
+    phone: newCustomerPhone,
     address: String(formData.get("newCustomerAddress") ?? "").trim(),
     referenceName: String(formData.get("newCustomerReferenceName") ?? "").trim(),
     referencePhone: String(formData.get("newCustomerReferencePhone") ?? "").trim(),
   });
   if (error || !newCustomer) {
+    if (error?.code === "23505") {
+      return { error: "A customer with this phone number already exists. Select the existing customer instead." };
+    }
     return { error: error?.message ?? "Could not create the new customer." };
   }
   return { customerId: newCustomer.id };
@@ -94,11 +87,11 @@ export async function createBookingAction(_prevState: ActionState, formData: For
     const stageRequired = formData.get("stageRequired") === "on";
     const notes = String(formData.get("notes") ?? "");
 
-    if (!bookingDate || !shift || !eventType) {
+    if (!isValidBookingDate(bookingDate) || !isBookingShift(shift) || !eventType) {
       return { error: "Date, shift, and event type are required for a confirmed booking." };
     }
 
-    const availability = await getSlotAvailability(bookingDate, shift as BookingShift);
+    const availability = await getSlotAvailability(bookingDate, shift);
     if (availability.status !== "AVAILABLE") {
       return {
         error: `${bookingDate} (${shift}) is already ${availability.status === "CONFIRMED" ? "confirmed" : "held"} — pick another date or shift.`,
@@ -134,22 +127,28 @@ export async function createBookingAction(_prevState: ActionState, formData: For
       return { error: error?.message ?? "Could not create booking." };
     }
 
-    await logActivity(supabase, user.id, data.id, "BOOKING_CREATED", { status: "CONFIRMED", bookingDate, shift });
     revalidatePath("/bookings");
+    revalidatePath("/dashboard");
+    revalidatePath("/activity");
     return { success: true };
   }
 
   // HOLD path — 1 to 3 candidate dates, no event details.
-  const datePairs = [1, 2, 3]
+  const requestedDatePairs = [1, 2, 3]
     .map((index) => ({
       date: String(formData.get(`date${index}`) ?? "").trim(),
       shift: String(formData.get(`shift${index}`) ?? "").trim(),
     }))
-    .filter((pair) => pair.date && pair.shift);
+    .filter((pair) => pair.date || pair.shift);
 
-  if (datePairs.length === 0) {
+  if (requestedDatePairs.length === 0) {
     return { error: "At least one date is required to place a hold." };
   }
+
+  if (requestedDatePairs.some((pair) => !isValidBookingDate(pair.date) || !isBookingShift(pair.shift))) {
+    return { error: "Each hold needs a valid date and Day or Night shift." };
+  }
+  const datePairs = requestedDatePairs.map((pair) => ({ date: pair.date, shift: pair.shift as BookingShift }));
 
   const seen = new Set<string>();
   for (const pair of datePairs) {
@@ -161,7 +160,7 @@ export async function createBookingAction(_prevState: ActionState, formData: For
   }
 
   for (const pair of datePairs) {
-    const availability = await getSlotAvailability(pair.date, pair.shift as BookingShift);
+    const availability = await getSlotAvailability(pair.date, pair.shift);
     if (availability.status !== "AVAILABLE") {
       return {
         error: `${pair.date} (${pair.shift}) is already ${availability.status === "CONFIRMED" ? "confirmed" : "held"} — remove it or pick another date.`,
@@ -195,10 +194,11 @@ export async function createBookingAction(_prevState: ActionState, formData: For
     }
 
     createdCount += 1;
-    await logActivity(supabase, user.id, data.id, "BOOKING_CREATED", { status: "HOLD", bookingDate: pair.date, shift: pair.shift });
   }
 
   revalidatePath("/bookings");
+  revalidatePath("/dashboard");
+  revalidatePath("/activity");
   return { success: true };
 }
 
@@ -230,14 +230,14 @@ export async function updateBookingAction(_prevState: ActionState, formData: For
   const stageRequired = formData.get("stageRequired") === "on";
   const notes = String(formData.get("notes") ?? "");
 
-  if (!bookingId || !customerId || !bookingDate || !shift) {
+  if (!bookingId || !customerId || !isValidBookingDate(bookingDate) || !isBookingShift(shift)) {
     return { error: "Customer, date, and shift are required." };
   }
   if (existingStatus === "CONFIRMED" && !eventType) {
     return { error: "Event type is required for a confirmed booking." };
   }
 
-  const availability = await getSlotAvailability(bookingDate, shift as BookingShift, bookingId);
+  const availability = await getSlotAvailability(bookingDate, shift, bookingId);
   if (availability.status !== "AVAILABLE") {
     return {
       error: `${bookingDate} (${shift}) is already ${availability.status === "CONFIRMED" ? "confirmed" : "held"} — pick another date or shift.`,
@@ -271,9 +271,10 @@ export async function updateBookingAction(_prevState: ActionState, formData: For
     return { error: error.message };
   }
 
-  await logActivity(supabase, user.id, bookingId, "BOOKING_UPDATED", { bookingDate, shift });
-
   revalidatePath("/bookings");
+  revalidatePath("/dashboard");
+  revalidatePath("/activity");
+  revalidatePath(`/bookings/${bookingId}/history`);
   return { success: true };
 }
 
@@ -307,7 +308,7 @@ export async function confirmBookingWithDetailsAction(_prevState: ActionState, f
 
   const supabase = await createSupabaseServerClient();
 
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from("bookings")
     .update({
       status: "CONFIRMED",
@@ -323,15 +324,25 @@ export async function confirmBookingWithDetailsAction(_prevState: ActionState, f
       notes: notes || null,
     })
     .eq("id", bookingId)
-    .eq("status", "HOLD");
+    .eq("status", "HOLD")
+    .gt("hold_expires_at", new Date().toISOString())
+    .select("id")
+    .maybeSingle();
 
   if (error) {
+    if (error.code === "23505") {
+      return { error: "That date/shift is no longer available." };
+    }
     return { error: error.message };
   }
-
-  await logActivity(supabase, user.id, bookingId, "BOOKING_CONFIRMED", { eventType });
+  if (!data) {
+    return { error: "This hold has expired or is no longer available. Extend it before confirming." };
+  }
 
   revalidatePath("/bookings");
+  revalidatePath("/dashboard");
+  revalidatePath("/activity");
+  revalidatePath(`/bookings/${bookingId}/history`);
   return { success: true };
 }
 
@@ -360,20 +371,60 @@ async function transitionBookingStatus(
     if (error) {
       throw new Error(error.message);
     }
-    await logActivity(supabase, user.id, bookingId, "BOOKING_DELETED");
     revalidatePath("/bookings");
+    revalidatePath("/dashboard");
+    revalidatePath("/activity");
     return;
   }
 
-  const { error } = await supabase.from("bookings").update({ status: nextStatus }).eq("id", bookingId);
+  let query = supabase.from("bookings").update({ status: nextStatus }).eq("id", bookingId);
+  query = action === "reject"
+    ? query.eq("status", "HOLD").gt("hold_expires_at", new Date().toISOString())
+    : query.eq("status", "CONFIRMED");
+  const { data, error } = await query.select("id").maybeSingle();
 
   if (error) {
     throw new Error(error.message);
   }
-
-  await logActivity(supabase, user.id, bookingId, `BOOKING_${action.toUpperCase()}D`);
+  if (!data) {
+    throw new Error(`This booking can no longer be ${action === "reject" ? "rejected" : "cancelled"}.`);
+  }
 
   revalidatePath("/bookings");
+  revalidatePath("/dashboard");
+  revalidatePath("/activity");
+  revalidatePath(`/bookings/${bookingId}/history`);
+}
+
+export async function extendBookingHoldAction(bookingId: string): Promise<void> {
+  await requireRole(["ADMIN"]);
+  if (!bookingId) {
+    throw new Error("Booking is required.");
+  }
+
+  const supabase = await createSupabaseServerClient();
+  const holdExpiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+  const { data, error } = await supabase
+    .from("bookings")
+    .update({ status: "HOLD", hold_expires_at: holdExpiresAt })
+    .eq("id", bookingId)
+    .in("status", ["HOLD", "EXPIRED"])
+    .select("id")
+    .maybeSingle();
+
+  if (error) {
+    if (error.code === "23505") {
+      throw new Error("This date and shift are already occupied by another active booking.");
+    }
+    throw new Error(error.message);
+  }
+  if (!data) {
+    throw new Error("Only an expired or active hold can be extended.");
+  }
+
+  revalidatePath("/bookings");
+  revalidatePath("/dashboard");
+  revalidatePath("/activity");
 }
 
 export async function rejectBookingAction(bookingId: string): Promise<void> {

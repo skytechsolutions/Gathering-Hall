@@ -5,17 +5,21 @@ import { useRouter } from "next/navigation";
 import { createBookingAction, type ActionState } from "@/lib/booking/actions";
 import { CustomerSection } from "./customer-section";
 import { HoldDatesPicker } from "./hold-dates-picker";
+import { BookingAvailabilityHint } from "@/components/booking-availability-hint";
+import { Button } from "@/components/ui/button";
 
 type Customer = { id: string; full_name: string; phone: string | null };
 
-const inputClass = "w-full rounded-2xl border border-hairline px-3 py-2.5 text-sm text-ink outline-none transition focus:border-ink";
-const labelClass = "mb-1 block text-sm font-semibold text-body";
+const inputClass = "w-full rounded-lg border border-hairline bg-canvas px-3 py-2.5 text-sm text-ink outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/10";
+const labelClass = "mb-1.5 block text-sm font-medium text-body";
 
 export function BookingForm({ customers, isAdmin }: { customers: Customer[]; isAdmin: boolean }) {
   const router = useRouter();
   const [mode, setMode] = useState<"HOLD" | "CONFIRMED">("HOLD");
   const [maleWaiter, setMaleWaiter] = useState(false);
   const [femaleWaiter, setFemaleWaiter] = useState(false);
+  const [bookingDate, setBookingDate] = useState("");
+  const [shift, setShift] = useState("NIGHT");
 
   async function action(_prevState: ActionState, formData: FormData): Promise<ActionState> {
     const result = await createBookingAction(_prevState, formData);
@@ -29,7 +33,7 @@ export function BookingForm({ customers, isAdmin }: { customers: Customer[]; isA
   const [state, formAction, pending] = useActionState<ActionState, FormData>(action, null);
 
   return (
-    <form action={formAction} className="max-w-2xl space-y-6 rounded-2xl border border-hairline bg-canvas p-4 shadow-sm sm:rounded-[32px] sm:p-6">
+    <form action={formAction} className="max-w-3xl space-y-6 rounded-xl border border-hairline bg-canvas p-4 sm:p-6">
       {isAdmin ? (
         <div>
           <label className={labelClass}>Type</label>
@@ -38,14 +42,14 @@ export function BookingForm({ customers, isAdmin }: { customers: Customer[]; isA
             <button
               type="button"
               onClick={() => setMode("HOLD")}
-              className={`flex-1 rounded-full px-3 py-2 text-sm font-semibold ${mode === "HOLD" ? "bg-ink text-white" : "bg-surface-card text-body hover:bg-secondary-bg"}`}
+              className={`min-h-10 flex-1 rounded-lg px-3 py-2 text-sm font-semibold ${mode === "HOLD" ? "bg-ink text-white" : "bg-surface-card text-body hover:bg-secondary-bg"}`}
             >
               Hold
             </button>
             <button
               type="button"
               onClick={() => setMode("CONFIRMED")}
-              className={`flex-1 rounded-full px-3 py-2 text-sm font-semibold ${mode === "CONFIRMED" ? "bg-ink text-white" : "bg-surface-card text-body hover:bg-secondary-bg"}`}
+              className={`min-h-10 flex-1 rounded-lg px-3 py-2 text-sm font-semibold ${mode === "CONFIRMED" ? "bg-ink text-white" : "bg-surface-card text-body hover:bg-secondary-bg"}`}
             >
               Confirmed
             </button>
@@ -86,14 +90,25 @@ export function BookingForm({ customers, isAdmin }: { customers: Customer[]; isA
             </div>
             <div>
               <label className={labelClass} htmlFor="bookingDate">Date</label>
-              <input id="bookingDate" name="bookingDate" type="date" required className={inputClass} />
+              <input
+                id="bookingDate"
+                name="bookingDate"
+                type="date"
+                required
+                value={bookingDate}
+                onChange={(event) => setBookingDate(event.target.value)}
+                className={inputClass}
+              />
             </div>
             <div>
               <label className={labelClass} htmlFor="shift">Day / Night</label>
-              <select id="shift" name="shift" required className={inputClass} defaultValue="NIGHT">
+              <select id="shift" name="shift" required className={inputClass} value={shift} onChange={(event) => setShift(event.target.value)}>
                 <option value="DAY">Day</option>
                 <option value="NIGHT">Night</option>
               </select>
+            </div>
+            <div className="sm:col-span-2">
+              <BookingAvailabilityHint date={bookingDate} shift={shift} />
             </div>
             <div>
               <label className={labelClass} htmlFor="guestCount">Guests</label>
@@ -137,13 +152,12 @@ export function BookingForm({ customers, isAdmin }: { customers: Customer[]; isA
         <div className="rounded-2xl border border-error/20 bg-error/5 px-3 py-2 text-sm text-error">{state.error}</div>
       ) : null}
 
-      <button
+      <Button
         type="submit"
         disabled={pending}
-        className="rounded-2xl bg-primary px-5 py-2.5 text-sm font-bold text-white transition hover:bg-primary-pressed disabled:cursor-not-allowed disabled:opacity-70"
       >
         {pending ? "Saving..." : mode === "HOLD" ? "Hold Date(s)" : "Create Confirmed Booking"}
-      </button>
+      </Button>
     </form>
   );
 }

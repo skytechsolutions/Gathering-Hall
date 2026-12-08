@@ -5,7 +5,8 @@ export type BookingStatus =
   | "CONFIRMED"
   | "COMPLETED"
   | "CANCELLED"
-  | "REJECTED";
+  | "REJECTED"
+  | "EXPIRED";
 
 export type CurrentUser = {
   id: string;

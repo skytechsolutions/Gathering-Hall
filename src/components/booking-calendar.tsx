@@ -3,25 +3,8 @@ import { MonthNav } from "@/components/month-nav";
 
 const WEEKDAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
-// One muted hue per event category, matching the tokens used on the
-// Bookings table and Reports page — kept consistent so a color means the
-// same thing everywhere in the app.
-const EVENT_COLORS: Record<string, string> = {
-  Barat: "bg-event-barat/15 text-event-barat",
-  Walima: "bg-event-walima/15 text-event-walima",
-  Mehndi: "bg-event-mehndi/15 text-event-mehndi",
-  Mayoun: "bg-event-mayoun/15 text-event-mayoun",
-  Nikkah: "bg-event-nikkah/15 text-event-nikkah",
-  Engagement: "bg-event-engagement/15 text-event-engagement",
-  Dholki: "bg-event-dholki/15 text-event-dholki",
-  Birthday: "bg-event-birthday/15 text-event-birthday",
-  "Corporate Event": "bg-event-corporate/15 text-event-corporate",
-  Other: "bg-event-other/15 text-event-other",
-};
-
-function pillStyle(status: string, eventType: string | null) {
+function pillStyle(status: string) {
   if (status === "HOLD") return "bg-accent-blue/10 text-accent-blue";
-  if (eventType && EVENT_COLORS[eventType]) return EVENT_COLORS[eventType];
   return "bg-success-pale text-success-deep";
 }
 
@@ -29,13 +12,10 @@ function localDateKey(date: Date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
-type Props = { year: number; month: number };
+type Props = { year: number; month: number; basePath?: string };
 
-// Month grid, read-only at a glance: which dates still have an open Day
-// or Night slot vs. which are Hold/Confirmed, color-coded by event type.
-// Weekend columns get a cream background so Fri/Sat/Sun bookings (the
-// busiest days for this hall) stand out immediately.
-export async function BookingCalendar({ year, month }: Props) {
+// A compact month view. Status colors distinguish holds from confirmed events.
+export async function BookingCalendar({ year, month, basePath = "/dashboard/upcoming" }: Props) {
   const bookings = await getMonthAvailability(year, month);
 
   const daysInMonth = new Date(year, month, 0).getDate();
@@ -61,10 +41,10 @@ export async function BookingCalendar({ year, month }: Props) {
   const todayKey = localDateKey(new Date());
 
   return (
-    <div className="rounded-2xl border border-hairline bg-canvas p-4 shadow-sm sm:rounded-[32px] sm:p-6">
+    <div className="rounded-xl border border-hairline bg-canvas p-4 sm:p-5">
       <div className="flex items-center justify-between">
-        <h2 className="text-lg font-bold text-ink sm:text-xl">{monthLabel}</h2>
-        <MonthNav prevHref={`/dashboard?year=${prev.year}&month=${prev.month}`} nextHref={`/dashboard?year=${next.year}&month=${next.month}`} />
+        <h2 className="text-base font-semibold text-ink">{monthLabel}</h2>
+        <MonthNav prevHref={`${basePath}?year=${prev.year}&month=${prev.month}`} nextHref={`${basePath}?year=${next.year}&month=${next.month}`} />
       </div>
 
       <div className="mt-4 grid grid-cols-7 gap-1 text-center text-[10px] font-bold uppercase tracking-wide text-mute sm:gap-1.5 sm:text-xs">
@@ -100,12 +80,12 @@ export async function BookingCalendar({ year, month }: Props) {
               <span className={`text-[11px] font-bold sm:text-xs ${isToday ? "text-primary" : "text-ink"}`}>{day}</span>
               <div className="flex gap-0.5">
                 {dayShift ? (
-                  <span className={`rounded px-1 text-[8px] font-bold leading-tight sm:text-[9px] ${pillStyle(dayShift.status, dayShift.event_type)}`}>
+                  <span className={`rounded px-1 text-[8px] font-bold leading-tight sm:text-[9px] ${pillStyle(dayShift.status)}`}>
                     D
                   </span>
                 ) : null}
                 {nightShift ? (
-                  <span className={`rounded px-1 text-[8px] font-bold leading-tight sm:text-[9px] ${pillStyle(nightShift.status, nightShift.event_type)}`}>
+                  <span className={`rounded px-1 text-[8px] font-bold leading-tight sm:text-[9px] ${pillStyle(nightShift.status)}`}>
                     N
                   </span>
                 ) : null}
