@@ -15,7 +15,9 @@ import {
   Building2,
   CalendarDays,
   CalendarCheck2,
+  ClipboardList,
   Users,
+  Activity,
   CreditCard,
   BarChart3,
   Settings,
@@ -55,6 +57,18 @@ const NAV_ITEMS: {
     name: "Bookings",
     href: "/dashboard/bookings",
     icon: CalendarCheck2,
+    requiredPerms: [STAFF_PERMISSIONS.MANAGE_BOOKINGS],
+  },
+  {
+    name: "Event Tasks",
+    href: "/dashboard/tasks",
+    icon: ClipboardList,
+    requiredPerms: [STAFF_PERMISSIONS.MANAGE_EVENT_TASKS],
+  },
+  {
+    name: "Activity",
+    href: "/dashboard/activity",
+    icon: Activity,
     requiredPerms: [STAFF_PERMISSIONS.MANAGE_BOOKINGS],
   },
   {

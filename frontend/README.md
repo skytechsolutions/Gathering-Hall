@@ -46,3 +46,11 @@ frontend/
    npm run build
    npm run start
    ```
+
+## Event checklists and offline behavior
+
+The dashboard's **Event Tasks** module provides checklists for confirmed bookings. Hall owners can create tasks, assign active staff, and reuse templates; staff with the **Manage Event Tasks** permission can update tasks assigned to them. Task changes appear in the Activity feed.
+
+Before deploying the task module, apply [`backend/database/migrations/002_event_checklists_and_tasks.sql`](../backend/database/migrations/002_event_checklists_and_tasks.sql) to the existing database and regenerate the Prisma client as described in the backend README.
+
+The production service worker provides an offline fallback page only. It does not cache booking, customer, or other authenticated data.

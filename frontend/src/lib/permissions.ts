@@ -3,6 +3,7 @@ import type { User } from "@/services/api/auth.api";
 export const STAFF_PERMISSIONS = {
   DASHBOARD_ACCESS: "DASHBOARD_ACCESS",
   MANAGE_BOOKINGS: "MANAGE_BOOKINGS",
+  MANAGE_EVENT_TASKS: "MANAGE_EVENT_TASKS",
   MANAGE_CALENDAR: "MANAGE_CALENDAR",
   MANAGE_PAYMENTS: "MANAGE_PAYMENTS",
   VIEW_PAYMENT_HISTORY: "VIEW_PAYMENT_HISTORY",
@@ -27,6 +28,11 @@ export const PERMISSION_DEFINITIONS: {
     key: STAFF_PERMISSIONS.MANAGE_BOOKINGS,
     label: "View/Create/Edit/Delete Bookings",
     description: "Access bookings & customer ledger, create, edit, cancel, or delete reservations",
+  },
+  {
+    key: STAFF_PERMISSIONS.MANAGE_EVENT_TASKS,
+    label: "Manage Event Tasks",
+    description: "View event checklists and update tasks assigned to you",
   },
   {
     key: STAFF_PERMISSIONS.MANAGE_CALENDAR,
@@ -87,6 +93,7 @@ export function getFirstAllowedDashboardRoute(user: User | null | undefined): st
     { href: "/dashboard", perms: [STAFF_PERMISSIONS.DASHBOARD_ACCESS] },
     { href: "/dashboard/calendar", perms: [STAFF_PERMISSIONS.MANAGE_CALENDAR] },
     { href: "/dashboard/bookings", perms: [STAFF_PERMISSIONS.MANAGE_BOOKINGS] },
+    { href: "/dashboard/tasks", perms: [STAFF_PERMISSIONS.MANAGE_EVENT_TASKS] },
     {
       href: "/dashboard/customers",
       perms: [
