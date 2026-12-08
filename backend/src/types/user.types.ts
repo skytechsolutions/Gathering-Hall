@@ -1,14 +1,24 @@
-import { Role, OwnerStatus } from "@prisma/client";
+import { OwnerStatus, Role } from "@prisma/client";
 
 export { Role, OwnerStatus };
+
+export type AppRole = "SUPER_ADMIN" | "HALL_OWNER" | "STAFF";
 
 export interface UserDTO {
   id: string;
   name: string;
   email: string;
   phone: string | null;
-  role: Role;
+  role: AppRole;
   status: OwnerStatus;
+  isStaff?: boolean;
+  ownerId?: string | null;
+  permissions: string[];
+  isActive?: boolean;
+  hallId?: string | null;
+  hallName?: string | null;
+  /** Set when the owner signed up through "Start 7-day free trial". */
+  trialEndsAt?: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -16,7 +26,10 @@ export interface UserDTO {
 export interface AuthPayload {
   userId: string;
   email: string;
-  role: Role;
+  role: AppRole;
   name: string;
   status: OwnerStatus;
+  isStaff?: boolean;
+  ownerId?: string | null;
+  permissions?: string[];
 }

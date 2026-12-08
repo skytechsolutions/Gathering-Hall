@@ -7,6 +7,9 @@ import customerRoutes from "./customer.routes.js";
 import paymentRoutes from "./payment.routes.js";
 import reportRoutes from "./report.routes.js";
 import settingsRoutes from "./settings.routes.js";
+import staffRoutes from "./staff.routes.js";
+import ownerPaymentRoutes from "./ownerPayment.routes.js";
+import planRoutes from "./plan.routes.js";
 import { prisma } from "../config/prisma.js";
 import { apiSuccess, apiError } from "../utils/apiResponse.js";
 
@@ -36,5 +39,8 @@ router.use("/customers", customerRoutes);
 router.use("/payments", paymentRoutes);
 router.use("/reports", reportRoutes);
 router.use("/settings", settingsRoutes);
+router.use("/staff", staffRoutes);
+router.use("/owner-payments", ownerPaymentRoutes);
+router.use("/plans", planRoutes);
 
 export default router;

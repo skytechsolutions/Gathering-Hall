@@ -87,6 +87,7 @@
   --color-event-corporate: var(--color-event-corporate);
   --color-event-other: var(--color-event-other);
   --font-sans: var(--font-inter);
+  --font-serif: 'Cormorant Garamond', Georgia, Cambria, 'Times New Roman', Times, serif;
 }
 
 html,
@@ -99,6 +100,17 @@ body {
 body {
   background: var(--color-surface-soft);
   color: var(--color-body);
+}
+
+/* Warm cream autofill styling to prevent browser from injecting default light blue */
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus,
+input:-webkit-autofill:active {
+  -webkit-box-shadow: 0 0 0 1000px #faf7f2 inset !important;
+  -webkit-text-fill-color: #1f2421 !important;
+  caret-color: #1f2421;
+  transition: background-color 5000s ease-in-out 0s;
 }
 
 /* Background scroll lock when modals or mobile navigation drawer are active */
@@ -127,6 +139,51 @@ body[data-scroll-locked="true"] main {
   animation: fadeIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+@keyframes overviewFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-overview-in {
+  animation: overviewFadeUp 0.85s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes barRise {
+  from {
+    opacity: 0.25;
+    transform: scaleY(0);
+  }
+  to {
+    opacity: 1;
+    transform: scaleY(1);
+  }
+}
+
+.animate-bar-rise {
+  transform-origin: bottom;
+  animation: barRise 1s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes progressExpand {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.animate-progress-expand {
+  transform-origin: left;
+  animation: progressExpand 1.1s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 .tracking-display {
   letter-spacing: -1.2px;
 }
@@ -135,38 +192,245 @@ body[data-scroll-locked="true"] main {
   font-family: 'Cormorant Garamond', Georgia, Cambria, 'Times New Roman', Times, serif;
 }
 
-/* Print Styles for Official Customer Reports and Ledger Statements */
-@media print {
-  body {
-    background: white !important;
-    color: black !important;
+/* ------------------------------------------------------------------ */
+/* Sign-in / sign-up hero headline: staged entrance                    */
+/* ------------------------------------------------------------------ */
+@keyframes heroLetterRise {
+  from {
+    opacity: 0;
+    transform: translateY(0.45em);
+    filter: blur(6px);
   }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+    filter: blur(0);
+  }
+}
+
+@keyframes heroAccentIn {
+  from {
+    opacity: 0;
+    transform: translateX(-0.35em) skewX(-8deg);
+    filter: blur(8px);
+    letter-spacing: 0.06em;
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) skewX(0);
+    filter: blur(0);
+    letter-spacing: normal;
+  }
+}
+
+@keyframes heroUnderline {
+  from {
+    transform: scaleX(0);
+    opacity: 0;
+  }
+  to {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}
+
+@keyframes heroTextUp {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.hero-letter {
+  display: inline-block;
+  opacity: 0;
+  animation: heroLetterRise 0.8s cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity, filter;
+}
+
+.hero-accent {
+  display: inline-block;
+  position: relative;
+  padding-right: 0.08em; /* keeps the italic overhang inside the underline */
+  opacity: 0;
+  animation: heroAccentIn 1s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: var(--hero-delay, 0s);
+}
+
+.hero-accent::after {
+  content: "";
+  position: absolute;
+  left: 0.02em;
+  right: 0.1em;
+  bottom: -0.06em;
+  height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, #c28e36 0%, #fbe7be 55%, rgba(251, 231, 190, 0) 100%);
+  transform-origin: left center;
+  transform: scaleX(0);
+  animation: heroUnderline 0.9s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(var(--hero-delay, 0s) + 0.6s);
+}
+
+.hero-text {
+  opacity: 0;
+  animation: heroTextUp 0.9s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-letter,
+  .hero-accent,
+  .hero-accent::after,
+  .hero-text {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+    filter: none !important;
+  }
+}
+
+/* Print Styles for Official Customer Reports, Invoices, Receipts and Ledger Statements */
+@media print {
+  /* Hide non-printable app shell elements */
   aside,
   header,
   nav,
   button,
-  .no-print {
+  .no-print,
+  [data-no-print="true"],
+  .print\:hidden {
     display: none !important;
   }
-  /* Isolate printable customer ledger for perfect A4 output */
-  body * {
-    visibility: hidden;
+
+  /* Chart columns are buttons for hover/select on screen, but they ARE the chart in print */
+  button[data-print-keep="true"] {
+    display: flex !important;
   }
-  #printable-customer-ledger,
-  #printable-customer-ledger * {
-    visibility: visible;
-  }
-  #printable-customer-ledger {
-    position: absolute;
-    left: 0;
-    top: 0;
+
+  /* On-screen scale-to-fit preview wrappers print at full size */
+  .scaled-sheet-wrap,
+  .scaled-sheet-inner {
     width: 100% !important;
+    height: auto !important;
+    transform: none !important;
+    max-width: none !important;
+  }
+
+  /* Inputs, selects and filter controls never belong on paper */
+  input,
+  select,
+  textarea {
+    display: none !important;
+  }
+
+  /* Disable animations and transforms so print flow never clips or offsets */
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    transform: none !important;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    color: #111827 !important;
+    font-size: 11pt;
     margin: 0 !important;
     padding: 0 !important;
-    display: block !important;
+    width: 100% !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    overflow: visible !important;
+    position: static !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
   }
+
+  /* Reset dashboard shell, Next containers, scroll locks, and modal containers */
+  body > div,
+  main,
+  #__next,
+  body[data-scroll-locked="true"],
+  body[data-scroll-locked="true"] main,
+  [role="dialog"],
+  [role="dialog"] > div {
+    position: static !important;
+    display: block !important;
+    overflow: visible !important;
+    height: auto !important;
+    max-height: none !important;
+    min-height: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: transparent !important;
+    backdrop-filter: none !important;
+    box-shadow: none !important;
+    border: none !important;
+  }
+
+  /* When a printable container is active, hide every branch outside it (keeping its ancestors intact) */
+  body:has(.printable-area, #printable-customer-ledger, #printable-area)
+    *:not(.printable-area):not(#printable-customer-ledger):not(#printable-area):not(.printable-area *):not(#printable-customer-ledger *):not(#printable-area *):not(:has(.printable-area, #printable-customer-ledger, #printable-area)) {
+    display: none !important;
+  }
+
+  /* Unwrap ancestor containers of the active printable area so multi-page content flows cleanly */
+  body:has(.printable-area, #printable-customer-ledger, #printable-area)
+    *:has(.printable-area, #printable-customer-ledger, #printable-area) {
+    position: static !important;
+    display: block !important;
+    overflow: visible !important;
+    height: auto !important;
+    max-height: none !important;
+    min-height: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: transparent !important;
+    backdrop-filter: none !important;
+    box-shadow: none !important;
+    border: none !important;
+  }
+
+  /* Render the printable container itself in normal document flow */
+  .printable-area,
+  #printable-customer-ledger,
+  #printable-area {
+    position: static !important;
+    display: block !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    margin: 0 !important;
+    background: #ffffff !important;
+    box-shadow: none !important;
+    box-sizing: border-box !important;
+  }
+
+  /* A zero page margin removes the browser's own header/footer (page title, date, URL,
+     page numbers). The white space is put back inside the document, on every printed page. */
   @page {
     size: A4 portrait;
-    margin: 10mm 12mm;
+    margin: 0;
+  }
+
+  .printable-area,
+  #printable-customer-ledger,
+  #printable-area {
+    padding: 12mm 14mm !important;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
   }
 }

@@ -3,49 +3,44 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
+import { format } from "date-fns";
 import { reportApi, SuperAdminOverview } from "@/services/api/report.api";
 import { ownerApi, Owner } from "@/services/api/owner.api";
+import { ownerPaymentApi, OwnerPayment, OwnerPaymentSummary, formatPKR, formatPaidOn } from "@/services/api/owner-payment.api";
+import { useAuth } from "@/context/auth-context";
 import { Modal } from "@/components/ui/modal";
 import {
-  Users,
-  UserPlus,
   KeyRound,
-  ShieldCheck,
   CheckCircle2,
-  XCircle,
-  AlertTriangle,
-  ArrowRight,
-  Settings,
-  Phone,
-  Mail,
-  Clock,
-  Search,
-  Lock,
   Ban,
-  RotateCcw,
-  ExternalLink,
-  HelpCircle,
+  ArrowUpRight,
   Copy,
   Check,
+  Plus,
+  Settings,
+  Users,
+  UserCheck,
+  UserX,
+  Wallet,
+  UserPlus,
+  ShieldCheck,
+  AlertCircle,
 } from "lucide-react";
 
 export default function SuperAdminOverviewPage() {
+  const { user } = useAuth();
   const queryClient = useQueryClient();
   const [resetModalOwner, setResetModalOwner] = useState<Owner | null>(null);
   const [newPassword, setNewPassword] = useState("");
   const [resetSuccessMsg, setResetSuccessMsg] = useState<string | null>(null);
+  const [resetError, setResetError] = useState<string | null>(null);
   const [copiedPass, setCopiedPass] = useState(false);
 
-  // Fetch overview counts
   const { data: overviewData, isLoading: overviewLoading } = useQuery<SuperAdminOverview>({
     queryKey: ["super-admin-overview"],
-    queryFn: async () => {
-      const res = await reportApi.getOverview();
-      return res as SuperAdminOverview;
-    },
+    queryFn: async () => (await reportApi.getOverview()) as SuperAdminOverview,
   });
 
-  // Fetch recent owners list
   const { data: ownersData, isLoading: ownersLoading } = useQuery({
     queryKey: ["admin-recent-owners"],
     queryFn: async () => {
@@ -54,454 +49,373 @@ export default function SuperAdminOverviewPage() {
     },
   });
 
-  // Status mutation (Activate / Deactivate)
-  const statusMutation = useMutation({
-    mutationFn: ({ id, status }: { id: string; status: "APPROVED" | "BLOCKED" | "PENDING" }) =>
-      ownerApi.updateStatus(id, status),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["admin-recent-owners"] });
-      queryClient.invalidateQueries({ queryKey: ["super-admin-overview"] });
-      queryClient.invalidateQueries({ queryKey: ["admin-owners"] });
-    },
+  const { data: paySummary } = useQuery<OwnerPaymentSummary>({
+    queryKey: ["owner-payments-summary"],
+    queryFn: async () => ((await ownerPaymentApi.summary()) as { summary: OwnerPaymentSummary }).summary,
+  });
+  const { data: recentPayments = [] } = useQuery<OwnerPayment[]>({
+    queryKey: ["owner-payments", "recent"],
+    queryFn: async () => ((await ownerPaymentApi.list({ limit: 6 })) as { payments: OwnerPayment[] }).payments,
   });
 
-  // Password reset mutation
+  const refreshOwners = () => {
+    ["admin-recent-owners", "super-admin-overview", "admin-owners", "owner-access-summary", "owner-access-list"].forEach(
+      (key) => queryClient.invalidateQueries({ queryKey: [key] })
+    );
+  };
+
+  const statusMutation = useMutation({
+    mutationFn: ({ id, status }: { id: string; status: "APPROVED" | "BLOCKED" }) =>
+      ownerApi.updateStatus(id, status),
+    onSuccess: refreshOwners,
+  });
+
   const resetPasswordMutation = useMutation({
-    mutationFn: ({ id, pass }: { id: string; pass: string }) =>
-      ownerApi.resetPassword(id, pass),
+    mutationFn: ({ id, pass }: { id: string; pass: string }) => ownerApi.resetPassword(id, pass),
     onSuccess: () => {
-      setResetSuccessMsg("Password updated successfully! Share the new temporary password with the owner.");
+      setResetError(null);
+      setResetSuccessMsg("Password updated. Share the new password with the owner — their old sessions were ended.");
       queryClient.invalidateQueries({ queryKey: ["admin-recent-owners"] });
+    },
+    onError: (err: any) => {
+      setResetSuccessMsg(null);
+      setResetError(err?.message || "Failed to reset password.");
     },
   });
 
   const handleGeneratePassword = () => {
-    const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$";
-    let gen = "";
-    for (let i = 0; i < 10; i++) {
-      gen += chars.charAt(Math.floor(Math.random() * chars.length));
-    }
-    setNewPassword(gen);
+    const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
+    const bytes = new Uint32Array(10);
+    crypto.getRandomValues(bytes);
+    setNewPassword(Array.from(bytes, (b) => chars[b % chars.length]).join("") + "7");
     setCopiedPass(false);
   };
 
   const handleCopyPassword = () => {
-    if (newPassword) {
-      navigator.clipboard.writeText(newPassword);
-      setCopiedPass(true);
-      setTimeout(() => setCopiedPass(false), 2000);
-    }
+    if (!newPassword) return;
+    navigator.clipboard.writeText(newPassword);
+    setCopiedPass(true);
+    setTimeout(() => setCopiedPass(false), 2000);
   };
 
   const handleResetSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!resetModalOwner || !newPassword) return;
     setResetSuccessMsg(null);
+    setResetError(null);
     resetPasswordMutation.mutate({ id: resetModalOwner.id, pass: newPassword });
   };
 
   if (overviewLoading) {
     return (
-      <div className="flex h-96 items-center justify-center">
-        <div className="h-9 w-9 animate-spin rounded-full border-4 border-[#3b3c44] border-t-transparent" />
+      <div className="flex h-80 items-center justify-center">
+        <div className="h-9 w-9 animate-spin rounded-full border-4 border-[#1e382b] border-t-transparent" />
       </div>
     );
   }
 
   const totalOwners = overviewData?.totalOwners || 0;
-  const approvedOwners = overviewData?.approvedOwners || 0;
-  const pendingOwners = overviewData?.pendingOwners || 0;
-  const blockedOwners = Math.max(0, totalOwners - approvedOwners - pendingOwners);
+  const activeOwners = overviewData?.approvedOwners || 0;
+  const blockedOwners = overviewData?.blockedOwners ?? Math.max(0, totalOwners - activeOwners);
+  const activePct = totalOwners > 0 ? Math.round((activeOwners / totalOwners) * 100) : 0;
+  const recentOwners = ownersData?.owners || [];
+
+  const kpis = [
+    { label: "Total owners", value: totalOwners, icon: Users, tone: "text-[#1f2421]", chip: "bg-[#ebe3d7]" },
+    { label: "Active owners", value: activeOwners, icon: UserCheck, tone: "text-emerald-700", chip: "bg-emerald-50" },
+    { label: "Blocked owners", value: blockedOwners, icon: UserX, tone: "text-rose-700", chip: "bg-rose-50" },
+  ];
 
   return (
-    <div className="space-y-6">
-      {/* Top Welcome Banner */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between bg-[#faf7f2] rounded-2xl p-6 border border-[#e5ded4]">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-[#ebe3d7] text-[#1e382b] border border-[#d6cec3]">
-              <ShieldCheck className="h-3.5 w-3.5 text-[#1e382b]" /> Super Administrator Portal
-            </span>
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-[#1f2421] mt-2">
-            Hall Owner & System Administration
+    <div className="space-y-4 sm:space-y-5 max-w-7xl font-sans">
+      {/* Header */}
+      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-[#7a6f60]">
+            {format(new Date(), "EEEE, d MMMM yyyy")} · Super Admin
+          </p>
+          <h1 className="font-serif text-2xl sm:text-3xl text-[#1f2421] tracking-tight font-normal leading-tight truncate">
+            Welcome back, {user?.name || "Administrator"}
           </h1>
-          <p className="text-xs sm:text-sm text-[#6c726d] font-medium mt-1">
-            Manage owner accounts, login credentials, password resets, account activation, and platform configurations
+          <p className="text-xs sm:text-sm text-[#7a6f60] mt-0.5">
+            {activeOwners} active owner{activeOwners === 1 ? "" : "s"}
+            {blockedOwners > 0 ? ` · ${blockedOwners} blocked` : ""}
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2.5">
-          <Link
-            href="/super-admin/owners?action=new"
-            className="inline-flex items-center gap-2 rounded-xl bg-[#1e382b] hover:bg-[#162a20] px-4 py-2.5 text-xs sm:text-sm font-bold text-white active:scale-95 transition cursor-pointer"
-          >
-            <UserPlus className="h-4 w-4" />
-            Create Owner Account
-          </Link>
+
+        <div className="grid grid-cols-2 sm:flex items-center gap-2 shrink-0">
           <Link
             href="/super-admin/settings"
-            className="inline-flex items-center gap-2 rounded-xl border border-[#d6cec3] bg-white px-4 py-2.5 text-xs sm:text-sm font-bold text-[#1f2421] hover:bg-[#ebe3d7] transition"
+            className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#d6cec3] bg-white hover:bg-[#faf7f2] px-3.5 py-2.5 text-xs font-semibold text-[#1f2421] transition shadow-2xs"
           >
-            <Settings className="h-4 w-4 text-[#1e382b]" />
-            System Settings
+            <Settings className="h-3.5 w-3.5 text-[#7a6f60]" />
+            Settings
           </Link>
-        </div>
-      </div>
-
-      {/* Primary KPI Stats Grid - Hall Owners & Account Status */}
-      <div className="grid grid-cols-2 gap-3 sm:gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {/* Total Registered Owners */}
-        <div className="rounded-2xl border border-[#e5ded4] bg-[#faf7f2] p-4 sm:p-5 flex flex-col justify-between hover:border-[#d6cec3] transition">
-          <div className="flex items-center justify-between gap-1">
-            <span className="text-[11px] sm:text-xs font-bold text-[#6c726d] uppercase tracking-wider truncate">
-              Registered Owners
-            </span>
-            <div className="rounded-xl bg-[#ebe3d7] p-2 text-[#1e382b] shrink-0">
-              <Users className="h-4 w-4 sm:h-5 sm:w-5" />
-            </div>
-          </div>
-          <div className="mt-3">
-            <p className="text-2xl sm:text-3xl font-black text-[#1f2421]">{totalOwners}</p>
-            <p className="mt-1 text-[11px] sm:text-xs text-[#6c726d] font-semibold truncate">
-              Total partner accounts
-            </p>
-          </div>
-        </div>
-
-        {/* Active / Approved Accounts */}
-        <div className="rounded-2xl border border-emerald-200/70 bg-[#faf7f2] p-4 sm:p-5 flex flex-col justify-between hover:border-emerald-300 transition">
-          <div className="flex items-center justify-between gap-1">
-            <span className="text-[11px] sm:text-xs font-bold text-emerald-800 uppercase tracking-wider truncate">
-              Active Accounts
-            </span>
-            <div className="rounded-xl bg-emerald-100 p-2 text-emerald-700 shrink-0">
-              <CheckCircle2 className="h-4 w-4 sm:h-5 sm:w-5" />
-            </div>
-          </div>
-          <div className="mt-3">
-            <p className="text-2xl sm:text-3xl font-black text-emerald-900">{approvedOwners}</p>
-            <p className="mt-1 text-[11px] sm:text-xs text-emerald-700 font-semibold truncate">
-              Authorized to log in
-            </p>
-          </div>
-        </div>
-
-        {/* Pending or Under Review */}
-        <div className="rounded-2xl border border-amber-200/70 bg-[#faf7f2] p-4 sm:p-5 flex flex-col justify-between hover:border-amber-300 transition">
-          <div className="flex items-center justify-between gap-1">
-            <span className="text-[11px] sm:text-xs font-bold text-amber-800 uppercase tracking-wider truncate">
-              Pending Verification
-            </span>
-            <div className="rounded-xl bg-amber-100 p-2 text-amber-700 shrink-0">
-              <Clock className="h-4 w-4 sm:h-5 sm:w-5" />
-            </div>
-          </div>
-          <div className="mt-3">
-            <p className="text-2xl sm:text-3xl font-black text-amber-900">{pendingOwners}</p>
-            <p className="mt-1 text-[11px] sm:text-xs text-amber-700 font-semibold truncate">
-              Awaiting activation
-            </p>
-          </div>
-        </div>
-
-        {/* System & Security Operational Status */}
-        <div className="rounded-2xl border border-[#e5ded4] bg-[#faf7f2] p-4 sm:p-5 flex flex-col justify-between">
-          <div className="flex items-center justify-between gap-1">
-            <span className="text-[11px] sm:text-xs font-bold text-[#6c726d] uppercase tracking-wider truncate">
-              System Health
-            </span>
-            <div className="rounded-xl bg-[#ebe3d7] p-2 text-emerald-600 shrink-0">
-              <ShieldCheck className="h-4 w-4 sm:h-5 sm:w-5" />
-            </div>
-          </div>
-          <div className="mt-3">
-            <div className="flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-full bg-emerald-500 animate-pulse" />
-              <p className="text-base sm:text-xl font-black text-[#1f2421]">100% Operational</p>
-            </div>
-            <p className="mt-1 text-[11px] sm:text-xs text-[#6c726d] font-semibold truncate">
-              PostgreSQL & Auth Active
-            </p>
-          </div>
-        </div>
-      </div>
-
-      {/* Super Admin Quick Responsibilities Action Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        {/* Card 1: Owner Accounts & Credentials */}
-        <div className="rounded-2xl border border-[#e5ded4] bg-[#faf7f2] p-5 flex flex-col justify-between">
-          <div>
-            <div className="flex items-center gap-2 mb-2">
-              <div className="p-2 rounded-xl bg-[#ebe3d7] text-[#1e382b]">
-                <Users className="h-4 w-4" />
-              </div>
-              <h3 className="font-bold text-sm text-[#1f2421]">Owner Account Management</h3>
-            </div>
-            <p className="text-xs text-[#6c726d] leading-relaxed">
-              Create new owner portals, modify credentials, update contact information, and toggle login permissions.
-            </p>
-          </div>
-          <div className="mt-4 pt-3 border-t border-[#e5ded4] flex items-center justify-between">
-            <Link
-              href="/super-admin/owners"
-              className="text-xs font-bold text-[#1e382b] hover:underline flex items-center gap-1"
-            >
-              <span>Manage Owners Directory</span>
-              <ArrowRight className="h-3.5 w-3.5" />
-            </Link>
-          </div>
-        </div>
-
-        {/* Card 2: Password Reset & Access Support */}
-        <div className="rounded-2xl border border-[#e5ded4] bg-[#faf7f2] p-5 flex flex-col justify-between">
-          <div>
-            <div className="flex items-center gap-2 mb-2">
-              <div className="p-2 rounded-xl bg-amber-50 text-amber-700">
-                <KeyRound className="h-4 w-4" />
-              </div>
-              <h3 className="font-bold text-sm text-[#1f2421]">Password Reset & Security</h3>
-            </div>
-            <p className="text-xs text-[#6c726d] leading-relaxed">
-              Instantly generate temporary passwords, reset credentials upon owner request, and revoke compromised tokens.
-            </p>
-          </div>
-          <div className="mt-4 pt-3 border-t border-[#e5ded4] flex items-center justify-between">
-            <Link
-              href="/super-admin/owners"
-              className="text-xs font-bold text-amber-800 hover:underline flex items-center gap-1"
-            >
-              <span>Reset Owner Passwords</span>
-              <ArrowRight className="h-3.5 w-3.5" />
-            </Link>
-          </div>
-        </div>
-
-        {/* Card 3: System-Level Settings */}
-        <div className="rounded-2xl border border-[#e5ded4] bg-[#faf7f2] p-5 flex flex-col justify-between">
-          <div>
-            <div className="flex items-center gap-2 mb-2">
-              <div className="p-2 rounded-xl bg-[#ebe3d7] text-[#1e382b]">
-                <Settings className="h-4 w-4" />
-              </div>
-              <h3 className="font-bold text-sm text-[#1f2421]">System Configuration</h3>
-            </div>
-            <p className="text-xs text-[#6c726d] leading-relaxed">
-              Configure system-level parameters, platform support hotline, maintenance mode, and security policies.
-            </p>
-          </div>
-          <div className="mt-4 pt-3 border-t border-[#e5ded4] flex items-center justify-between">
-            <Link
-              href="/super-admin/settings"
-              className="text-xs font-bold text-[#1e382b] hover:underline flex items-center gap-1"
-            >
-              <span>System Settings</span>
-              <ArrowRight className="h-3.5 w-3.5" />
-            </Link>
-          </div>
-        </div>
-      </div>
-
-      {/* Registered Hall Owners Section with Direct Management */}
-      <div className="rounded-2xl border border-[#e5ded4] bg-[#faf7f2] p-6">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-5">
-          <div>
-            <h2 className="text-lg font-black text-[#1f2421]">Registered Hall Owners</h2>
-            <p className="text-xs text-[#6c726d] font-medium">
-              Activate/deactivate accounts, reset passwords, and provide owner assistance
-            </p>
-          </div>
           <Link
-            href="/super-admin/owners"
-            className="text-xs font-bold text-[#1e382b] hover:underline flex items-center gap-1 self-start sm:self-auto"
+            href="/super-admin/owners?action=new"
+            className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#1e382b] hover:bg-[#162a20] px-3.5 py-2.5 text-xs font-semibold text-white transition shadow-xs active:scale-[0.98]"
           >
-            <span>View All Registered Owners ({totalOwners})</span>
-            <ArrowRight className="h-3.5 w-3.5" />
+            <Plus className="h-3.5 w-3.5" />
+            New owner
           </Link>
         </div>
+      </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm text-[#1f2421]">
-            <thead className="bg-[#ebe3d7]/50 text-xs font-bold uppercase text-[#6c726d] border-b border-[#e5ded4]">
-              <tr>
-                <th className="px-4 py-3">Owner Details</th>
-                <th className="px-4 py-3">Phone / Contact</th>
-                <th className="px-4 py-3">Halls Owned</th>
-                <th className="px-4 py-3">Account Status</th>
-                <th className="px-4 py-3 text-right">Quick Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#e5ded4]">
-              {ownersLoading ? (
-                <tr>
-                  <td colSpan={5} className="px-4 py-8 text-center text-sm text-[#6c726d]">
-                    <div className="h-6 w-6 animate-spin rounded-full border-2 border-[#1e382b] border-t-transparent mx-auto" />
-                  </td>
-                </tr>
-              ) : ownersData?.owners && ownersData.owners.length > 0 ? (
-                ownersData.owners.map((owner) => {
+      {/* KPI tiles */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        {kpis.map((k) => (
+          <div key={k.label} className="rounded-2xl border border-[#e5ded4] bg-[#faf7f2] p-3.5 sm:p-4 shadow-2xs min-w-0">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[11px] font-semibold text-[#7a6f60] leading-tight">{k.label}</p>
+              <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[#e5ded4] ${k.chip}`}>
+                <k.icon className={`h-3.5 w-3.5 ${k.tone}`} />
+              </span>
+            </div>
+            <p className={`mt-2 font-semibold leading-none truncate ${k.tone} text-2xl`}>
+              {k.value}
+            </p>
+          </div>
+        ))}
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        {/* Left column */}
+        <div className="lg:col-span-5 min-w-0 space-y-4">
+          {/* Owner status */}
+          <div className="rounded-2xl border border-[#e5ded4] bg-[#faf7f2] p-4 sm:p-5 shadow-2xs">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="font-serif text-lg text-[#1f2421] font-normal leading-tight">Owner accounts</h2>
+                <p className="text-xs text-[#7a6f60] mt-0.5">Active vs blocked</p>
+              </div>
+              <span className="font-serif text-2xl text-[#1f2421] leading-none">{activePct}%</span>
+            </div>
+
+            <div className="my-3 h-2.5 w-full rounded-full overflow-hidden flex bg-rose-100">
+              <div className="h-full bg-[#1e382b] transition-all duration-700" style={{ width: `${activePct}%` }} />
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 text-xs">
+              <div className="rounded-xl bg-white border border-[#e5ded4] px-3 py-2.5">
+                <p className="flex items-center gap-1.5 text-[#7a6f60]">
+                  <span className="h-2 w-2 rounded-sm bg-[#1e382b]" /> Active
+                </p>
+                <p className="mt-0.5 text-base font-semibold text-[#1e382b]">{activeOwners}</p>
+              </div>
+              <div className="rounded-xl bg-white border border-[#e5ded4] px-3 py-2.5">
+                <p className="flex items-center gap-1.5 text-[#7a6f60]">
+                  <span className="h-2 w-2 rounded-sm bg-rose-400" /> Blocked
+                </p>
+                <p className="mt-0.5 text-base font-semibold text-rose-700">{blockedOwners}</p>
+              </div>
+            </div>
+          </div>
+
+          {/* Quick actions */}
+          <div className="rounded-2xl border border-[#e5ded4] bg-[#faf7f2] p-4 sm:p-5 shadow-2xs space-y-3">
+            <h2 className="font-serif text-lg text-[#1f2421] font-normal leading-tight">Quick actions</h2>
+            <div className="grid grid-cols-1 gap-2.5">
+              {[
+                { href: "/super-admin/owners?action=new", icon: UserPlus, title: "Add hall owner", sub: "Create credentials & portal", tone: "bg-[#eaf5ef] border-[#cce5d6] text-[#1e382b]" },
+                { href: "/super-admin/access", icon: ShieldCheck, title: "Owner access", sub: "New sign-ups, block & unblock", tone: "bg-[#fef8ed] border-[#f4dfb6] text-[#8a5d12]" },
+                { href: "/super-admin/owners", icon: Users, title: "Owners directory", sub: "Edit details, reset passwords", tone: "bg-sky-50 border-sky-200 text-sky-700" },
+              ].map((a) => (
+                <Link
+                  key={a.href}
+                  href={a.href}
+                  className="flex items-center justify-between gap-3 rounded-xl border border-[#e5ded4] bg-white hover:bg-[#ebe3d7]/40 p-3 transition group"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className={`h-9 w-9 rounded-lg border flex items-center justify-center shrink-0 ${a.tone}`}>
+                      <a.icon className="h-4 w-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-[#1f2421] truncate">{a.title}</p>
+                      <p className="text-xs text-[#7a6f60] truncate">{a.sub}</p>
+                    </div>
+                  </div>
+                  <ArrowUpRight className="h-4 w-4 text-[#7a6f60] group-hover:text-[#1e382b] shrink-0" />
+                </Link>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* Right column: recent owners + owner payments */}
+        <div className="lg:col-span-7 min-w-0 flex flex-col gap-4">
+          <div className="order-2 rounded-2xl border border-[#e5ded4] bg-white shadow-2xs overflow-hidden">
+            <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-4 border-b border-[#efe9e0]">
+              <div>
+                <h2 className="font-serif text-lg text-[#1f2421] font-normal leading-tight">Latest sign-ups</h2>
+                <p className="text-xs text-[#7a6f60] mt-0.5">Newest owners first — block or reset in one click</p>
+              </div>
+              <Link href="/super-admin/access" className="text-xs font-bold text-[#1e382b] hover:underline shrink-0">
+                View all
+              </Link>
+            </div>
+
+            {ownersLoading ? (
+              <div className="py-12 flex justify-center">
+                <div className="h-6 w-6 animate-spin rounded-full border-2 border-[#1e382b] border-t-transparent" />
+              </div>
+            ) : recentOwners.length === 0 ? (
+              <div className="py-12 text-center">
+                <div className="mx-auto h-10 w-10 rounded-full bg-[#ebe3d7]/70 flex items-center justify-center text-[#7a6f60]">
+                  <Users className="h-5 w-5" />
+                </div>
+                <p className="mt-2 text-sm text-[#7a6f60]">No hall owners registered yet.</p>
+              </div>
+            ) : (
+              <ul className="divide-y divide-[#efe9e0]">
+                {recentOwners.map((owner) => {
                   const isActive = owner.status === "APPROVED";
-                  const isBlocked = owner.status === "BLOCKED";
-
                   return (
-                    <tr key={owner.id} className="hover:bg-[#ebe3d7]/30 transition">
-                      <td className="px-4 py-3.5">
-                        <div className="font-bold text-[#1f2421]">{owner.name}</div>
-                        <div className="text-xs text-[#6c726d] font-mono">{owner.email}</div>
-                      </td>
-                      <td className="px-4 py-3.5 font-mono text-xs font-semibold text-gray-700">
-                        {owner.phone ? (
-                          <div className="flex items-center gap-2">
-                            <span>{owner.phone}</span>
-                            <a
-                              href={`https://wa.me/${owner.phone.replace(/[^0-9]/g, "")}`}
-                              target="_blank"
-                              rel="noreferrer"
-                              title="Chat on WhatsApp"
-                              className="text-emerald-600 hover:text-emerald-700"
-                            >
-                              <ExternalLink className="h-3 w-3" />
-                            </a>
-                          </div>
-                        ) : (
-                          "—"
-                        )}
-                      </td>
-                      <td className="px-4 py-3.5">
-                        <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-bold bg-slate-100 text-slate-700">
-                          {owner.hallsCount || owner._count?.halls || 0} Hall(s)
-                        </span>
-                      </td>
-                      <td className="px-4 py-3.5">
-                        <span
-                          className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-bold ${
-                            isActive
-                              ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                              : isBlocked
-                              ? "bg-rose-50 text-rose-700 border border-rose-200"
-                              : "bg-amber-50 text-amber-700 border border-amber-200"
+                    <li key={owner.id} className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3 hover:bg-[#fcfaf7] transition">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div
+                          className={`h-10 w-10 shrink-0 rounded-full flex items-center justify-center text-sm font-semibold uppercase ${
+                            isActive ? "bg-[#1e382b] text-white" : "bg-rose-100 text-rose-700"
                           }`}
                         >
-                          {owner.status}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3.5 text-right">
-                        <div className="flex items-center justify-end gap-1.5">
-                          {/* Reset Password Button */}
-                          <button
-                            onClick={() => {
-                              setResetModalOwner(owner);
-                              setNewPassword("");
-                              setResetSuccessMsg(null);
-                            }}
-                            title="Reset Owner Password"
-                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition cursor-pointer"
-                          >
-                            <KeyRound className="h-3.5 w-3.5 text-amber-600" />
-                            <span className="hidden sm:inline">Reset Pass</span>
-                          </button>
-
-                          {/* Toggle Activate / Deactivate */}
-                          {isActive ? (
-                            <button
-                              onClick={() => statusMutation.mutate({ id: owner.id, status: "BLOCKED" })}
-                              title="Deactivate / Block Account"
-                              className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-semibold text-rose-700 hover:bg-rose-100 transition cursor-pointer"
-                            >
-                              <Ban className="h-3.5 w-3.5" />
-                              <span className="hidden sm:inline">Deactivate</span>
-                            </button>
-                          ) : (
-                            <button
-                              onClick={() => statusMutation.mutate({ id: owner.id, status: "APPROVED" })}
-                              title="Activate Account"
-                              className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 transition cursor-pointer"
-                            >
-                              <CheckCircle2 className="h-3.5 w-3.5" />
-                              <span className="hidden sm:inline">Activate</span>
-                            </button>
-                          )}
+                          {owner.name?.charAt(0) || "?"}
                         </div>
-                      </td>
-                    </tr>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <p className="text-sm font-semibold text-[#1f2421] truncate max-w-[160px] sm:max-w-none">{owner.name}</p>
+                            <span
+                              className={`rounded-full px-1.5 py-px text-[10px] font-bold border ${
+                                isActive
+                                  ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                                  : "border-rose-200 bg-rose-50 text-rose-700"
+                              }`}
+                            >
+                              {isActive ? "Active" : "Blocked"}
+                            </span>
+                            {owner.isNew && (
+                              <span className="rounded-full bg-amber-100 border border-amber-200 px-1.5 py-px text-[10px] font-bold text-amber-800">
+                                NEW
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs text-[#7a6f60] truncate">{owner.email}</p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setResetModalOwner(owner);
+                            setNewPassword("");
+                            setResetSuccessMsg(null);
+                            setResetError(null);
+                          }}
+                          title="Reset owner password"
+                          aria-label="Reset owner password"
+                          className="h-9 w-9 flex items-center justify-center rounded-lg border border-[#d6cec3] bg-white hover:bg-[#ebe3d7] transition cursor-pointer"
+                        >
+                          <KeyRound className="h-4 w-4 text-[#c28e36]" />
+                        </button>
+                        {isActive ? (
+                          <button
+                            type="button"
+                            disabled={statusMutation.isPending}
+                            onClick={() => statusMutation.mutate({ id: owner.id, status: "BLOCKED" })}
+                            title="Block owner"
+                            aria-label="Block owner"
+                            className="h-9 w-9 flex items-center justify-center rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 transition cursor-pointer disabled:opacity-50"
+                          >
+                            <Ban className="h-4 w-4" />
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={statusMutation.isPending}
+                            onClick={() => statusMutation.mutate({ id: owner.id, status: "APPROVED" })}
+                            title="Unblock owner"
+                            aria-label="Unblock owner"
+                            className="h-9 w-9 flex items-center justify-center rounded-lg border border-[#cce5d6] bg-[#eaf5ef] hover:bg-[#d6ede0] text-[#1e382b] transition cursor-pointer disabled:opacity-50"
+                          >
+                            <CheckCircle2 className="h-4 w-4" />
+                          </button>
+                        )}
+                      </div>
+                    </li>
                   );
-                })
-              ) : (
-                <tr>
-                  <td colSpan={5} className="px-4 py-8 text-center text-sm text-gray-400 font-medium">
-                    No hall owner accounts registered yet.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {/* Owner Support & Helpdesk Card */}
-      <div className="rounded-2xl border border-slate-200/80 bg-white p-6">
-        <div className="flex items-start gap-4">
-          <div className="p-3 rounded-2xl bg-slate-100 text-[#3b3c44] shrink-0">
-            <HelpCircle className="h-6 w-6" />
+                })}
+              </ul>
+            )}
           </div>
-          <div className="flex-1">
-            <h3 className="text-base font-bold text-gray-900">
-              Hall Owner Support & Assistance Guidelines
-            </h3>
-            <p className="text-xs text-gray-500 mt-1 leading-relaxed">
-              As a Super Administrator, you provide account onboarding, credential recovery, and technical assistance to hall owners.
-              When an owner contacts you for password recovery, verify their identity via their registered phone number or email, generate a new temporary password, and share it securely.
-            </p>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-4 pt-3 border-t border-slate-100 text-xs">
-              <div className="flex items-center gap-2 text-slate-700 font-semibold">
-                <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                <span>Instant Account Activation</span>
+          {/* Owner payments (shown first) */}
+          <div className="order-1 rounded-2xl border border-[#e5ded4] bg-white shadow-2xs overflow-hidden">
+            <div className="flex items-start justify-between gap-3 px-4 sm:px-5 py-4 border-b border-[#efe9e0]">
+              <div>
+                <h2 className="font-serif text-lg text-[#1f2421] font-normal leading-tight">Owner payments</h2>
+                <p className="text-xs text-[#7a6f60] mt-0.5">
+                  Total received:{" "}
+                  <span className="font-semibold text-[#1e382b]">{formatPKR(paySummary?.totalReceived ?? 0)}</span>
+                </p>
               </div>
-              <div className="flex items-center gap-2 text-slate-700 font-semibold">
-                <KeyRound className="h-4 w-4 text-amber-600" />
-                <span>One-Click Credential Reset</span>
-              </div>
-              <div className="flex items-center gap-2 text-slate-700 font-semibold">
-                <Settings className="h-4 w-4 text-slate-600" />
-                <span>Direct Platform Config</span>
-              </div>
+              <Link href="/super-admin/settings?tab=payments" className="text-xs font-bold text-[#1e382b] hover:underline shrink-0">
+                Record payment
+              </Link>
             </div>
+
+            {recentPayments.length === 0 ? (
+              <div className="py-10 text-center">
+                <div className="mx-auto h-10 w-10 rounded-full bg-[#ebe3d7]/70 flex items-center justify-center text-[#7a6f60]">
+                  <Wallet className="h-5 w-5" />
+                </div>
+                <p className="mt-2 text-sm text-[#7a6f60]">No owner payments recorded yet.</p>
+              </div>
+            ) : (
+              <ul className="divide-y divide-[#efe9e0]">
+                {recentPayments.map((p) => (
+                  <li key={p.id} className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3">
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-[#1f2421] truncate">{p.ownerName}</p>
+                      <p className="text-xs text-[#7a6f60]">{formatPaidOn(p.paidOn)}</p>
+                    </div>
+                    <p className="text-sm font-semibold text-[#1e382b] shrink-0">{formatPKR(p.amount)}</p>
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
         </div>
       </div>
 
-      {/* Reset Password Modal */}
+      {/* Reset password modal */}
       <Modal
         isOpen={!!resetModalOwner}
         onClose={() => setResetModalOwner(null)}
-        title={`Reset Password: ${resetModalOwner?.name || "Hall Owner"}`}
+        title={`Reset password: ${resetModalOwner?.name || "Hall owner"}`}
       >
         <form onSubmit={handleResetSubmit} className="space-y-4">
-          <div className="rounded-xl bg-slate-50 p-3 border border-slate-200 text-xs text-slate-600 space-y-1">
-            <p>
-              <span className="font-bold text-slate-800">Email:</span> {resetModalOwner?.email}
-            </p>
-            <p>
-              <span className="font-bold text-slate-800">Phone:</span> {resetModalOwner?.phone || "N/A"}
-            </p>
+          <div className="rounded-xl bg-white p-3 border border-[#e5ded4] text-xs text-[#7a6f60] space-y-1 break-all">
+            <p><span className="font-bold text-[#1f2421]">Email:</span> {resetModalOwner?.email}</p>
+            <p><span className="font-bold text-[#1f2421]">Phone:</span> {resetModalOwner?.phone || "N/A"}</p>
           </div>
 
           {resetSuccessMsg && (
-            <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-xs text-emerald-800 font-medium flex items-start gap-2">
-              <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
+            <div className="rounded-xl bg-[#eaf5ef] border border-[#cce5d6] p-3 text-xs text-[#1e382b] font-medium flex items-start gap-2">
+              <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />
               <span>{resetSuccessMsg}</span>
+            </div>
+          )}
+          {resetError && (
+            <div className="rounded-xl bg-rose-50 border border-rose-200 p-3 text-xs text-rose-800 font-medium flex items-start gap-2">
+              <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+              <span>{resetError}</span>
             </div>
           )}
 
           <div>
-            <div className="flex items-center justify-between mb-1">
-              <label className="text-xs font-bold text-slate-700">New Password</label>
-              <button
-                type="button"
-                onClick={handleGeneratePassword}
-                className="text-[11px] font-bold text-[#3b3c44] hover:underline cursor-pointer"
-              >
-                Generate Secure Password
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="text-xs font-bold text-[#1f2421]">New password</label>
+              <button type="button" onClick={handleGeneratePassword} className="text-[11px] font-bold text-[#1e382b] hover:underline cursor-pointer">
+                Generate secure password
               </button>
             </div>
             <div className="relative">
@@ -511,37 +425,33 @@ export default function SuperAdminOverviewPage() {
                 minLength={6}
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
-                placeholder="Enter or generate new password..."
-                className="w-full rounded-xl border border-slate-200 py-2.5 pl-3.5 pr-20 text-sm font-mono text-slate-900 focus:border-[#3b3c44] focus:ring-2 focus:ring-slate-300 focus:outline-none"
+                placeholder="Enter or generate a password"
+                className="w-full rounded-xl border border-[#d6cec3] bg-white py-2.5 pl-3.5 pr-20 text-sm font-mono text-[#1f2421] focus:border-[#1e382b] focus:outline-none"
               />
               {newPassword && (
                 <button
                   type="button"
                   onClick={handleCopyPassword}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 px-2 py-1 rounded-md text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center gap-1 cursor-pointer"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 px-2 py-1 rounded-md text-xs font-bold bg-[#faf7f2] hover:bg-[#ebe3d7] border border-[#e5ded4] text-[#1f2421] flex items-center gap-1 cursor-pointer"
                 >
-                  {copiedPass ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
-                  <span>{copiedPass ? "Copied" : "Copy"}</span>
+                  {copiedPass ? <Check className="h-3 w-3 text-[#1e382b]" /> : <Copy className="h-3 w-3" />}
+                  {copiedPass ? "Copied" : "Copy"}
                 </button>
               )}
             </div>
-            <p className="text-[11px] text-slate-400 mt-1">Minimum 6 characters. Old active sessions will be terminated.</p>
+            <p className="text-[11px] text-[#7a6f60] mt-1">Their active sessions will be ended.</p>
           </div>
 
-          <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
-            <button
-              type="button"
-              onClick={() => setResetModalOwner(null)}
-              className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 transition cursor-pointer"
-            >
+          <div className="flex justify-end gap-2 pt-3 border-t border-[#e5ded4]">
+            <button type="button" onClick={() => setResetModalOwner(null)} className="rounded-lg border border-[#d6cec3] bg-white px-4 py-2.5 text-xs font-semibold text-[#1f2421] hover:bg-[#faf7f2] cursor-pointer">
               Close
             </button>
             <button
               type="submit"
               disabled={resetPasswordMutation.isPending || !newPassword}
-              className="rounded-xl bg-[#3b3c44] px-4 py-2 text-xs font-bold text-white hover:bg-[#2b2c33] disabled:opacity-50 transition cursor-pointer"
+              className="rounded-lg bg-[#1e382b] hover:bg-[#162a20] px-4 py-2.5 text-xs font-semibold text-white disabled:opacity-50 cursor-pointer"
             >
-              {resetPasswordMutation.isPending ? "Updating Password..." : "Update Password"}
+              {resetPasswordMutation.isPending ? "Updating…" : "Update password"}
             </button>
           </div>
         </form>

@@ -5,13 +5,20 @@ export interface User {
   name: string;
   email: string;
   phone: string | null;
-  role: "SUPER_ADMIN" | "HALL_OWNER";
+  role: "SUPER_ADMIN" | "HALL_OWNER" | "STAFF";
   status: "PENDING" | "APPROVED" | "REJECTED" | "BLOCKED";
+  isStaff?: boolean;
+  ownerId?: string | null;
+  permissions?: string[];
+  isActive?: boolean;
+  hallId?: string | null;
+  hallName?: string | null;
+  trialEndsAt?: string | null;
   createdAt: string;
 }
 
 export const authApi = {
-  async register(data: { name: string; email: string; phone: string; password: string }) {
+  async register(data: { name: string; email: string; phone: string; password: string; trial?: boolean }) {
     return api.post<{ user: User; message: string }>("/auth/register", data);
   },
 
@@ -29,6 +36,10 @@ export const authApi = {
 
   async refresh() {
     return api.post<{ token: string }>("/auth/refresh");
+  },
+
+  async changePassword(data: { currentPassword: string; newPassword: string }) {
+    return api.put<null>("/auth/password", data);
   },
 
   async updateProfile(data: { name?: string; phone?: string }) {

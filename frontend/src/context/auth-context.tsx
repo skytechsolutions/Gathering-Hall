@@ -2,7 +2,9 @@
 
 import React, { createContext, useContext, useEffect, useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
 import { authApi, User } from "@/services/api/auth.api";
+import { StaffPermission, userHasPermission } from "@/lib/permissions";
 
 export interface BrandSettings {
   hallName: string;
@@ -14,47 +16,206 @@ const DEFAULT_BRAND: BrandSettings = {
   logoUrl: null,
 };
 
+export interface SessionSettings {
+  dayStart: string;
+  dayEnd: string;
+  nightStart: string;
+  nightEnd: string;
+  currency: string;
+}
+
+export const DEFAULT_SESSION_SETTINGS: SessionSettings = {
+  dayStart: "11:00",
+  dayEnd: "16:00",
+  nightStart: "18:00",
+  nightEnd: "00:00",
+  currency: "PKR",
+};
+
+export function formatTimeLabel(timeStr?: string): string {
+  if (!timeStr) return "";
+  const cleaned = timeStr.trim();
+  if (cleaned.toLowerCase().includes("am") || cleaned.toLowerCase().includes("pm")) {
+    return cleaned.replace(/\s+/g, "");
+  }
+  const parts = cleaned.split(":");
+  let hour = parseInt(parts[0], 10);
+  const min = parts[1] || "00";
+  if (isNaN(hour)) return cleaned;
+  const ampm = hour >= 12 && hour < 24 ? "pm" : "am";
+  hour = hour % 12;
+  if (hour === 0) hour = 12;
+  return min === "00" ? `${hour}${ampm}` : `${hour}:${min}${ampm}`;
+}
+
+export function getSessionHoursLabel(
+  session: "DAY" | "NIGHT",
+  settings?: Partial<SessionSettings>
+): string {
+  if (session === "DAY") {
+    const start = formatTimeLabel(settings?.dayStart || "11:00");
+    const end = formatTimeLabel(settings?.dayEnd || "16:00");
+    return `${start} - ${end}`;
+  } else {
+    const start = formatTimeLabel(settings?.nightStart || "18:00");
+    const end = formatTimeLabel(settings?.nightEnd || "00:00");
+    return `${start} - ${end}`;
+  }
+}
+
 interface AuthContextType {
   user: User | null;
   isLoading: boolean;
   login: (credentials: { email: string; password: string }) => Promise<User>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
+  hasPermission: (required: StaffPermission | StaffPermission[]) => boolean;
   brandSettings: BrandSettings;
   updateBrandSettings: (settings: Partial<BrandSettings>) => void;
+  sessionSettings: SessionSettings;
+  updateSessionSettings: (settings: Partial<SessionSettings>) => void;
   updateProfile: (data: { name?: string; phone?: string }) => Promise<User>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
+function getScopedKey(base: string, userId?: string | null) {
+  return userId ? `${base}_${userId}` : base;
+}
+
+function getEffectiveScopeId(user?: User | null): string | null {
+  if (!user) return null;
+  if (user.role === "STAFF" && user.ownerId) return user.ownerId;
+  return user.id;
+}
+
+function readBrandForUser(user?: User | null): BrandSettings {
+  let base: BrandSettings = { ...DEFAULT_BRAND };
+  const scopeId = getEffectiveScopeId(user);
+  if (typeof window !== "undefined" && scopeId) {
+    try {
+      const stored = localStorage.getItem(getScopedKey("owner_brand_settings", scopeId));
+      if (stored) {
+        base = { ...base, ...JSON.parse(stored) };
+      }
+    } catch {}
+  }
+  // Backend hall name always wins over cached localStorage for the authenticated owner/staff
+  if (user?.hallName) {
+    base.hallName = user.hallName;
+  } else if (user && (user.role === "HALL_OWNER" || user.role === "STAFF") && !user.hallName) {
+    base.hallName = DEFAULT_BRAND.hallName;
+  }
+  return base;
+}
+
+function readSessionsForUser(user?: User | null): SessionSettings {
+  const scopeId = getEffectiveScopeId(user);
+  if (typeof window !== "undefined" && scopeId) {
+    try {
+      const stored = localStorage.getItem(getScopedKey("owner_session_settings", scopeId));
+      if (stored) {
+        return { ...DEFAULT_SESSION_SETTINGS, ...JSON.parse(stored) };
+      }
+    } catch {}
+  }
+  return DEFAULT_SESSION_SETTINGS;
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [brandSettings, setBrandSettings] = useState<BrandSettings>(DEFAULT_BRAND);
+  const [sessionSettings, setSessionSettings] = useState<SessionSettings>(DEFAULT_SESSION_SETTINGS);
   const router = useRouter();
+  const queryClient = useQueryClient();
 
-  const [brandSettings, setBrandSettings] = useState<BrandSettings>(() => {
+  // Remove legacy global unscoped cache keys that previously leaked across accounts
+  useEffect(() => {
     if (typeof window !== "undefined") {
       try {
-        const stored = localStorage.getItem("owner_brand_settings");
-        if (stored) {
-          return { ...DEFAULT_BRAND, ...JSON.parse(stored) };
-        }
+        localStorage.removeItem("owner_brand_settings");
+        localStorage.removeItem("owner_session_settings");
       } catch {}
     }
-    return DEFAULT_BRAND;
-  });
-
-  const updateBrandSettings = useCallback((newSettings: Partial<BrandSettings>) => {
-    setBrandSettings((prev) => {
-      const updated = { ...prev, ...newSettings };
-      if (typeof window !== "undefined") {
-        try {
-          localStorage.setItem("owner_brand_settings", JSON.stringify(updated));
-        } catch {}
-      }
-      return updated;
-    });
   }, []);
+
+  const syncSettingsForUser = useCallback((targetUser: User | null) => {
+    if (!targetUser) {
+      setBrandSettings(DEFAULT_BRAND);
+      setSessionSettings(DEFAULT_SESSION_SETTINGS);
+      return;
+    }
+    const nextBrand = readBrandForUser(targetUser);
+    const nextSessions = readSessionsForUser(targetUser);
+    setBrandSettings(nextBrand);
+    setSessionSettings(nextSessions);
+
+    const scopeId = getEffectiveScopeId(targetUser);
+    if (typeof window !== "undefined" && scopeId) {
+      try {
+        localStorage.setItem(
+          getScopedKey("owner_brand_settings", scopeId),
+          JSON.stringify(nextBrand)
+        );
+      } catch {}
+    }
+  }, []);
+
+  const updateSessionSettings = useCallback(
+    (newSettings: Partial<SessionSettings>) => {
+      setSessionSettings((prev) => {
+        const updated = { ...prev, ...newSettings };
+        const scopeId = getEffectiveScopeId(user);
+        if (typeof window !== "undefined" && scopeId) {
+          try {
+            localStorage.setItem(
+              getScopedKey("owner_session_settings", scopeId),
+              JSON.stringify(updated)
+            );
+            window.dispatchEvent(new CustomEvent("owner_session_settings_updated", { detail: updated }));
+          } catch {}
+        }
+        return updated;
+      });
+    },
+    [user]
+  );
+
+  useEffect(() => {
+    const handleSync = (e: any) => {
+      if (e.detail) {
+        setSessionSettings((prev) => ({ ...prev, ...e.detail }));
+      } else if (user?.id) {
+        setSessionSettings(readSessionsForUser(user));
+      }
+    };
+    window.addEventListener("owner_session_settings_updated", handleSync);
+    window.addEventListener("storage", handleSync);
+    return () => {
+      window.removeEventListener("owner_session_settings_updated", handleSync);
+      window.removeEventListener("storage", handleSync);
+    };
+  }, [user]);
+
+  const updateBrandSettings = useCallback(
+    (newSettings: Partial<BrandSettings>) => {
+      setBrandSettings((prev) => {
+        const updated = { ...prev, ...newSettings };
+        const scopeId = getEffectiveScopeId(user);
+        if (typeof window !== "undefined" && scopeId) {
+          try {
+            localStorage.setItem(
+              getScopedKey("owner_brand_settings", scopeId),
+              JSON.stringify(updated)
+            );
+          } catch {}
+        }
+        return updated;
+      });
+    },
+    [user]
+  );
 
   const updateProfile = useCallback(async (data: { name?: string; phone?: string }) => {
     const res = await authApi.updateProfile(data);
@@ -67,34 +228,41 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const res = await authApi.me();
       if (res && (res as any).user) {
-        setUser((res as any).user);
+        const meUser = (res as any).user as User;
+        setUser(meUser);
+        syncSettingsForUser(meUser);
       } else {
         setUser(null);
+        syncSettingsForUser(null);
       }
     } catch {
       setUser(null);
+      syncSettingsForUser(null);
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [syncSettingsForUser]);
 
   useEffect(() => {
     refreshUser();
   }, [refreshUser]);
 
   const login = async (credentials: { email: string; password: string }) => {
+    // Wipe previous user's React Query cache before switching accounts
+    queryClient.clear();
+
     const res = await authApi.login(credentials);
     const loggedUser = (res as any).user as User;
     const token = (res as any).token as string;
 
     if (token) {
-      // Store in document cookie for Next.js middleware & SSR
       document.cookie = `auth_token=${token}; path=/; max-age=${60 * 60 * 24 * 7}; SameSite=Lax`;
       if (typeof window !== "undefined") {
         localStorage.setItem("auth_token", token);
       }
     }
 
+    syncSettingsForUser(loggedUser);
     setUser(loggedUser);
     return loggedUser;
   };
@@ -108,10 +276,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     document.cookie = "auth_token=; path=/; max-age=0";
     if (typeof window !== "undefined") {
       localStorage.removeItem("auth_token");
+      localStorage.removeItem("owner_brand_settings");
+      localStorage.removeItem("owner_session_settings");
     }
+    queryClient.clear();
+    syncSettingsForUser(null);
     setUser(null);
     router.push("/login");
   };
+
+  const hasPermission = useCallback(
+    (required: StaffPermission | StaffPermission[]) => userHasPermission(user, required),
+    [user]
+  );
 
   return (
     <AuthContext.Provider
@@ -121,8 +298,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         login,
         logout,
         refreshUser,
+        hasPermission,
         brandSettings,
         updateBrandSettings,
+        sessionSettings,
+        updateSessionSettings,
         updateProfile,
       }}
     >

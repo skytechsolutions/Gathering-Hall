@@ -5,6 +5,9 @@ import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { reportApi } from "@/services/api/report.api";
 import { bookingApi } from "@/services/api/booking.api";
+import { ownerApi, Owner } from "@/services/api/owner.api";
+import { useAuth } from "@/context/auth-context";
+import { STAFF_PERMISSIONS } from "@/lib/permissions";
 import {
   Bell,
   Clock,
@@ -19,6 +22,7 @@ import {
   RotateCcw,
   ArrowLeft,
   Sparkles,
+  UserPlus,
 } from "lucide-react";
 
 export interface NotificationItem {
@@ -32,21 +36,27 @@ export interface NotificationItem {
 }
 
 interface NotificationBellProps {
-  role: "HALL_OWNER" | "SUPER_ADMIN";
+  role: "HALL_OWNER" | "SUPER_ADMIN" | "STAFF";
 }
 
 export function NotificationBell({ role }: NotificationBellProps) {
+  const { hasPermission } = useAuth();
+  const isOwnerSide = role === "HALL_OWNER" || role === "STAFF";
+  const canViewOverview = !isOwnerSide || hasPermission(STAFF_PERMISSIONS.DASHBOARD_ACCESS);
+  const canViewBookings = !isOwnerSide || hasPermission(STAFF_PERMISSIONS.MANAGE_BOOKINGS);
   const router = useRouter();
   const [isOpen, setIsOpen] = useState(false);
   const [view, setView] = useState<"active" | "trash">("active");
   const [readIds, setReadIds] = useState<string[]>([]);
   const [trashedIds, setTrashedIds] = useState<string[]>([]);
+  const [clearedIds, setClearedIds] = useState<string[]>([]);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
   const readStorageKey = `gathering_hall_read_notifications_${role}`;
   const trashStorageKey = `gathering_hall_trashed_notifications_${role}`;
+  const clearedStorageKey = `gathering_hall_cleared_notifications_${role}`;
 
-  // Load read & trashed notification IDs from localStorage on mount
+  // Load read, trashed & permanently cleared notification IDs from localStorage on mount
   useEffect(() => {
     try {
       const storedRead = localStorage.getItem(readStorageKey);
@@ -54,10 +64,13 @@ export function NotificationBell({ role }: NotificationBellProps) {
 
       const storedTrash = localStorage.getItem(trashStorageKey);
       if (storedTrash) setTrashedIds(JSON.parse(storedTrash));
+
+      const storedCleared = localStorage.getItem(clearedStorageKey);
+      if (storedCleared) setClearedIds(JSON.parse(storedCleared));
     } catch {
       // Ignore storage errors
     }
-  }, [readStorageKey, trashStorageKey]);
+  }, [readStorageKey, trashStorageKey, clearedStorageKey]);
 
   // Click outside and escape key handling
   useEffect(() => {
@@ -90,26 +103,39 @@ export function NotificationBell({ role }: NotificationBellProps) {
       const res = await reportApi.getOverview();
       return res as any;
     },
+    enabled: canViewOverview,
     staleTime: 30000,
   });
 
-  // Query active holds for Hall Owner
+  // Query active holds for Hall Owner / authorized Staff
   const { data: holdsData } = useQuery({
     queryKey: ["owner-active-holds-notifications"],
     queryFn: async () => {
-      if (role !== "HALL_OWNER") return [];
+      if (!isOwnerSide) return [];
       const res = await bookingApi.getAll({ status: "HOLD", limit: 5 });
       return (res as any)?.bookings || [];
     },
-    enabled: role === "HALL_OWNER",
+    enabled: isOwnerSide && canViewBookings,
     staleTime: 30000,
+  });
+
+  // Super Admin: owners who signed up in the last 7 days (checked every 30 seconds)
+  const { data: newSignups = [] } = useQuery<Owner[]>({
+    queryKey: ["sa-new-signups-notifications"],
+    queryFn: async () => {
+      const res = await ownerApi.getAll({ newOnly: true, limit: 10 });
+      return ((res as any)?.owners || []) as Owner[];
+    },
+    enabled: role === "SUPER_ADMIN",
+    refetchInterval: 30000,
+    staleTime: 15000,
   });
 
   // Synthesize notifications from live data
   const allNotifications: NotificationItem[] = [];
 
-  if (role === "HALL_OWNER") {
-    // 1. Expiring Holds alerts
+  if (isOwnerSide) {
+    // 1. Bookings on hold (awaiting confirmation)
     if (holdsData && holdsData.length > 0) {
       holdsData.forEach((b: any) => {
         const isNight = b.notes?.includes("[SESSION:NIGHT]");
@@ -117,9 +143,7 @@ export function NotificationBell({ role }: NotificationBellProps) {
           id: `hold-${b.id}`,
           title: "Temporary Hold Active",
           message: `${b.customerName} on ${b.eventDate} (${isNight ? "🌙 Night" : "☀️ Day"}) requires confirmation.`,
-          time: b.holdExpiresAt
-            ? `Expires: ${new Date(b.holdExpiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
-            : "Active Hold",
+          time: "On hold",
           type: "warning",
           link: "/dashboard/bookings",
           icon: Clock,
@@ -155,14 +179,29 @@ export function NotificationBell({ role }: NotificationBellProps) {
     });
   } else {
     // SUPER_ADMIN Notifications: Hall Owner & System Administration
-    if (overviewData?.pendingOwners > 0) {
+    newSignups.forEach((o) => {
+      const mins = Math.max(0, Math.floor((Date.now() - new Date(o.createdAt).getTime()) / 60000));
+      const ago =
+        mins < 1 ? "Just now" : mins < 60 ? `${mins} min ago` : mins < 1440 ? `${Math.floor(mins / 60)} hr ago` : `${Math.floor(mins / 1440)} day(s) ago`;
       allNotifications.push({
-        id: `sa-pending-owners-${overviewData.pendingOwners}`,
-        title: "Pending Owner Approvals",
-        message: `${overviewData.pendingOwners} new hall owner registration(s) require verification.`,
-        time: "Action Required",
+        id: `sa-signup-${o.id}`,
+        title: o.trialEndsAt ? "New free-trial sign-up" : "New owner signed up",
+        message: `${o.name} (${o.email}) created an account${o.trialEndsAt ? " with the 7-day free trial" : ""}.`,
+        time: ago,
+        type: "info",
+        link: "/super-admin/access",
+        icon: UserPlus,
+      });
+    });
+
+    if (overviewData?.blockedOwners > 0) {
+      allNotifications.push({
+        id: `sa-blocked-owners-${overviewData.blockedOwners}`,
+        title: "Blocked Owner Accounts",
+        message: `${overviewData.blockedOwners} owner account(s) are currently blocked.`,
+        time: "Owner Access",
         type: "warning",
-        link: "/super-admin/owners",
+        link: "/super-admin/access",
         icon: Users,
       });
     }
@@ -188,9 +227,10 @@ export function NotificationBell({ role }: NotificationBellProps) {
     });
   }
 
-  // Split into active and trashed lists
-  const activeNotifications = allNotifications.filter((n) => !trashedIds.includes(n.id));
-  const trashedNotifications = allNotifications.filter((n) => trashedIds.includes(n.id));
+  // Split into active and trashed lists (excluding permanently cleared IDs)
+  const visibleNotifications = allNotifications.filter((n) => !clearedIds.includes(n.id));
+  const activeNotifications = visibleNotifications.filter((n) => !trashedIds.includes(n.id));
+  const trashedNotifications = visibleNotifications.filter((n) => trashedIds.includes(n.id));
 
   // Count unread strictly among active notifications
   const unreadCount = activeNotifications.filter((n) => !readIds.includes(n.id)).length;
@@ -242,6 +282,31 @@ export function NotificationBell({ role }: NotificationBellProps) {
     setTrashedIds([]);
     try {
       localStorage.setItem(trashStorageKey, JSON.stringify([]));
+    } catch {}
+  };
+
+  // Permanently clear single item from Recycle Bin
+  const clearOneFromTrash = (id: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    const updatedTrash = trashedIds.filter((tId) => tId !== id);
+    const updatedCleared = Array.from(new Set([...clearedIds, id]));
+    setTrashedIds(updatedTrash);
+    setClearedIds(updatedCleared);
+    try {
+      localStorage.setItem(trashStorageKey, JSON.stringify(updatedTrash));
+      localStorage.setItem(clearedStorageKey, JSON.stringify(updatedCleared));
+    } catch {}
+  };
+
+  // Permanently clear all items in Recycle Bin
+  const clearAllFromTrash = () => {
+    const idsToClear = Array.from(new Set([...trashedIds, ...trashedNotifications.map((n) => n.id)]));
+    const updatedCleared = Array.from(new Set([...clearedIds, ...idsToClear]));
+    setTrashedIds([]);
+    setClearedIds(updatedCleared);
+    try {
+      localStorage.setItem(trashStorageKey, JSON.stringify([]));
+      localStorage.setItem(clearedStorageKey, JSON.stringify(updatedCleared));
     } catch {}
   };
 
@@ -325,14 +390,24 @@ export function NotificationBell({ role }: NotificationBellProps) {
                 </>
               ) : (
                 trashedNotifications.length > 0 && (
-                  <button
-                    onClick={restoreAllFromTrash}
-                    className="text-[11px] font-bold text-emerald-800 hover:text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-2.5 py-1 rounded-lg transition cursor-pointer flex items-center gap-1"
-                    title="Restore all deleted notifications"
-                  >
-                    <RotateCcw className="h-3 w-3" />
-                    <span>Restore All</span>
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      onClick={restoreAllFromTrash}
+                      className="text-[11px] font-bold text-emerald-800 hover:text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-2 py-1 rounded-lg transition cursor-pointer flex items-center gap-1"
+                      title="Restore all deleted notifications"
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                      <span>Restore All</span>
+                    </button>
+                    <button
+                      onClick={clearAllFromTrash}
+                      className="text-[11px] font-bold text-rose-700 hover:text-rose-800 bg-rose-50 hover:bg-rose-100 border border-rose-200 px-2 py-1 rounded-lg transition cursor-pointer flex items-center gap-1"
+                      title="Clear all items from Recycle Bin"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                      <span>Clear</span>
+                    </button>
+                  </div>
                 )
               )}
             </div>
@@ -447,14 +522,23 @@ export function NotificationBell({ role }: NotificationBellProps) {
                         </span>
                       </div>
 
-                      {/* Restore Button */}
-                      <button
-                        onClick={(e) => restoreFromTrash(item.id, e)}
-                        title="Restore to active notifications"
-                        className="h-7 w-7 rounded-lg text-emerald-600 hover:bg-emerald-100/70 border border-emerald-200/60 flex items-center justify-center transition cursor-pointer shrink-0 mt-1"
-                      >
-                        <RotateCcw className="h-3.5 w-3.5" />
-                      </button>
+                      {/* Restore & Permanent Clear Buttons */}
+                      <div className="flex items-center gap-1 shrink-0 mt-1">
+                        <button
+                          onClick={(e) => restoreFromTrash(item.id, e)}
+                          title="Restore to active notifications"
+                          className="h-7 w-7 rounded-lg text-emerald-600 hover:bg-emerald-100/70 border border-emerald-200/60 flex items-center justify-center transition cursor-pointer"
+                        >
+                          <RotateCcw className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          onClick={(e) => clearOneFromTrash(item.id, e)}
+                          title="Clear from Recycle Bin"
+                          className="h-7 w-7 rounded-lg text-rose-600 hover:bg-rose-100/70 border border-rose-200/60 flex items-center justify-center transition cursor-pointer"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     </div>
                   );
                 })

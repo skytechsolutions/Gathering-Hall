@@ -4,10 +4,9 @@ export interface SuperAdminOverview {
   role: "SUPER_ADMIN";
   totalHalls: number;
   approvedHalls: number;
-  pendingHalls: number;
   totalOwners: number;
   approvedOwners: number;
-  pendingOwners: number;
+  blockedOwners: number;
   totalBookings: number;
   confirmedBookings: number;
   holdBookings: number;
@@ -29,11 +28,44 @@ export interface OwnerOverview {
   holdBookings: number;
   todayBookings: number;
   upcomingBookings: number;
+  totalGrossRevenue?: number;
+  totalWaived?: number;
   totalRevenue: number;
   advanceReceived: number;
+  totalRefunded?: number;
+  pendingRefundAmount?: number;
+  netIncome?: number;
   remainingPayments: number;
   monthlyIncome: number;
-  monthlyChart: { month: string; revenue: number; bookings: number }[];
+  cashActivity?: {
+    grossReceived: number;
+    refunded: number;
+    netCashReceived: number;
+    paymentsCount: number;
+    refundsCount: number;
+  };
+  createdActivity?: {
+    totalBookings: number;
+    confirmedBookings: number;
+    holdBookings: number;
+    totalBookingAmount: number;
+    amountCollected: number;
+    waivedAmount: number;
+    remainingBalance: number;
+    totalRefunded: number;
+    netIncome: number;
+    bookings: any[];
+  };
+  monthlyChart: {
+    month: string;
+    shortMonth?: string;
+    yearMonth?: string;
+    revenue: number;
+    bookings: number;
+    bookingsCount?: number;
+    paymentsCount?: number;
+    isSelected?: boolean;
+  }[];
   recentBookings: any[];
   upcomingEvents: any[];
 }
@@ -43,9 +75,22 @@ export interface HallIncomeReport {
   hallName: string;
   city: string;
   totalBookings: number;
+  grossRevenue?: number;
+  totalWaived?: number;
   totalRevenue: number;
   totalCollected: number;
+  totalRefunded?: number;
+  netIncome?: number;
   pendingBalance: number;
+}
+
+export interface PaymentDateSummaryRow {
+  period: string;
+  received: number;
+  refunded: number;
+  netIncome: number;
+  paymentsCount: number;
+  refundsCount: number;
 }
 
 export interface CommissionReport {
@@ -63,12 +108,17 @@ export interface CommissionReport {
 }
 
 export const reportApi = {
-  async getOverview() {
-    return api.get<SuperAdminOverview | OwnerOverview>("/reports/overview");
+  async getOverview(params?: { startDate?: string; endDate?: string }) {
+    return api.get<SuperAdminOverview | OwnerOverview>("/reports/overview", { params });
   },
 
-  async getHallIncome() {
-    return api.get<{ reports: HallIncomeReport[] }>("/reports/halls");
+  async getHallIncome(params?: { startDate?: string; endDate?: string }) {
+    return api.get<{
+      reports: HallIncomeReport[];
+      halls?: HallIncomeReport[];
+      monthlySummary?: PaymentDateSummaryRow[];
+      yearlySummary?: PaymentDateSummaryRow[];
+    }>("/reports/halls", { params });
   },
 
   async getCommissionReports() {

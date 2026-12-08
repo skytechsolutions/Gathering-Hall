@@ -1,325 +1,407 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useEffect, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { settingsApi } from "@/services/api/settings.api";
+import { authApi } from "@/services/api/auth.api";
+import { useAuth } from "@/context/auth-context";
+import { OwnerRecycleBin } from "@/components/super-admin/owner-recycle-bin";
+import { OwnerPaymentsPanel } from "@/components/super-admin/owner-payments-panel";
+import { PlansManager } from "@/components/super-admin/plans-manager";
+import { useSearchParams } from "next/navigation";
 import {
-  Settings,
-  ShieldCheck,
-  Server,
-  Database,
+  Globe,
   Lock,
+  Trash2,
+  Wallet,
+  Layers,
   Phone,
   Mail,
-  Clock,
+  MessageSquare,
   CheckCircle2,
   AlertCircle,
-  HelpCircle,
   Save,
-  MessageSquare,
-  Globe,
-  Bell,
-  RefreshCw,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Wrench,
+  ShieldCheck,
+  Send,
 } from "lucide-react";
 
-export default function SuperAdminSystemSettingsPage() {
-  const [platformName, setPlatformName] = useState("Chamkani Gathering Hall Management");
-  const [supportPhone, setSupportPhone] = useState("+92 300 1234567");
-  const [supportEmail, setSupportEmail] = useState("support@chamkani-halls.com");
-  const [supportWhatsApp, setSupportWhatsApp] = useState("+92 300 1234567");
+type Section = "support" | "security" | "plans" | "payments" | "recycle";
+
+const inputCls =
+  "w-full rounded-lg border border-[#d6cec3] bg-white py-2.5 text-sm text-[#1f2421] placeholder:text-[#a89f92] focus:border-[#1e382b] focus:ring-2 focus:ring-[#1e382b]/10 focus:outline-none transition";
+
+function Banner({ type, text }: { type: "success" | "error"; text: string }) {
+  return (
+    <div
+      className={`flex items-start gap-2.5 rounded-xl px-4 py-3 text-sm font-medium border ${
+        type === "success"
+          ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+          : "bg-rose-50 text-rose-800 border-rose-200"
+      }`}
+    >
+      {type === "success" ? (
+        <CheckCircle2 className="h-4 w-4 mt-0.5 text-emerald-600 shrink-0" />
+      ) : (
+        <AlertCircle className="h-4 w-4 mt-0.5 text-rose-600 shrink-0" />
+      )}
+      <span>{text}</span>
+    </div>
+  );
+}
+
+function Switch({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      onClick={() => onChange(!checked)}
+      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
+        checked ? "bg-[#1e382b]" : "bg-[#d6cec3]"
+      }`}
+    >
+      <span
+        className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${
+          checked ? "translate-x-[22px]" : "translate-x-0.5"
+        }`}
+      />
+    </button>
+  );
+}
+
+function Card({ title, description, children }: { title: string; description: string; children: React.ReactNode }) {
+  return (
+    <section className="rounded-2xl border border-[#e5ded4] bg-white shadow-2xs overflow-hidden">
+      <div className="px-5 sm:px-6 py-4 border-b border-[#efe9e0] bg-[#fcfaf7]">
+        <h3 className="text-base font-semibold text-[#1f2421]">{title}</h3>
+        <p className="text-xs sm:text-sm text-[#7a6f60] mt-0.5">{description}</p>
+      </div>
+      <div className="p-5 sm:p-6 space-y-5">{children}</div>
+    </section>
+  );
+}
+
+export default function SuperAdminSettingsPage() {
+  const queryClient = useQueryClient();
+  const { logout } = useAuth();
+  const searchParams = useSearchParams();
+  const tabParam = searchParams.get("tab");
+  const [section, setSection] = useState<Section>(
+    tabParam === "payments" || tabParam === "security" || tabParam === "recycle" || tabParam === "plans" ? tabParam : "support"
+  );
+
+  // Platform + support + security policy form
+  const [platformName, setPlatformName] = useState("");
+  const [supportPhone, setSupportPhone] = useState("");
+  const [supportWhatsApp, setSupportWhatsApp] = useState("");
+  const [supportEmail, setSupportEmail] = useState("");
   const [maintenanceMode, setMaintenanceMode] = useState(false);
-  const [instantHallApproval, setInstantHallApproval] = useState(true);
   const [minPasswordLength, setMinPasswordLength] = useState(6);
-  const [sessionTimeoutDays, setSessionTimeoutDays] = useState(30);
-  const [statusMsg, setStatusMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
+  const [msg, setMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
-  // Load saved system settings from localStorage on mount
+  // Change password form
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [showPw, setShowPw] = useState(false);
+  const [pwMsg, setPwMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
+
+  const { data: systemData, isLoading } = useQuery({
+    queryKey: ["super-admin-system-settings"],
+    queryFn: () => settingsApi.getSystemSettings(),
+  });
+
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem("gathering_hall_system_settings");
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (parsed.platformName) setPlatformName(parsed.platformName);
-        if (parsed.supportPhone) setSupportPhone(parsed.supportPhone);
-        if (parsed.supportEmail) setSupportEmail(parsed.supportEmail);
-        if (parsed.supportWhatsApp) setSupportWhatsApp(parsed.supportWhatsApp);
-        if (typeof parsed.maintenanceMode === "boolean") setMaintenanceMode(parsed.maintenanceMode);
-        if (typeof parsed.instantHallApproval === "boolean") setInstantHallApproval(parsed.instantHallApproval);
-        if (parsed.minPasswordLength) setMinPasswordLength(parsed.minPasswordLength);
-        if (parsed.sessionTimeoutDays) setSessionTimeoutDays(parsed.sessionTimeoutDays);
-      }
-    } catch {}
-  }, []);
+    const s = systemData?.settings;
+    if (!s) return;
+    setPlatformName(s.platformName ?? "");
+    setSupportPhone(s.supportPhone ?? "");
+    setSupportWhatsApp(s.supportWhatsApp ?? "");
+    setSupportEmail(s.supportEmail ?? "");
+    setMaintenanceMode(Boolean(s.maintenanceMode));
+    setMinPasswordLength(s.minPasswordLength || 6);
+  }, [systemData]);
 
-  const handleSaveSettings = (e: React.FormEvent) => {
-    e.preventDefault();
-    try {
-      const payload = {
-        platformName,
-        supportPhone,
-        supportEmail,
-        supportWhatsApp,
+  const saveMutation = useMutation({
+    mutationFn: () =>
+      settingsApi.updateSystemSettings({
+        platformName: platformName.trim(),
+        supportPhone: supportPhone.trim(),
+        supportWhatsApp: supportWhatsApp.trim(),
+        supportEmail: supportEmail.trim(),
         maintenanceMode,
-        instantHallApproval,
         minPasswordLength,
-        sessionTimeoutDays,
-        updatedAt: new Date().toISOString(),
-      };
-      localStorage.setItem("gathering_hall_system_settings", JSON.stringify(payload));
-      setStatusMsg({ type: "success", text: "System-level settings saved successfully!" });
-      setTimeout(() => setStatusMsg(null), 4000);
-    } catch (err: any) {
-      setStatusMsg({ type: "error", text: "Failed to persist system settings." });
-    }
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["super-admin-system-settings"] });
+      queryClient.invalidateQueries({ queryKey: ["public-support-settings"] });
+      setMsg({ type: "success", text: "Settings saved." });
+      setTimeout(() => setMsg(null), 4000);
+    },
+    onError: (err: unknown) => {
+      setMsg({ type: "error", text: err instanceof Error ? err.message : "Failed to save settings." });
+    },
+  });
+
+  const passwordMutation = useMutation({
+    mutationFn: () => authApi.changePassword({ currentPassword, newPassword }),
+    onSuccess: () => {
+      setPwMsg({ type: "success", text: "Password changed. Signing you out…" });
+      setTimeout(() => logout(), 1200);
+    },
+    onError: (err: unknown) => {
+      setPwMsg({ type: "error", text: err instanceof Error ? err.message : "Failed to change password." });
+    },
+  });
+
+  const [mailMsg, setMailMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
+  const testMailMutation = useMutation({
+    mutationFn: () => settingsApi.sendTestEmail(),
+    onSuccess: (res: any) =>
+      setMailMsg({ type: "success", text: `Test email sent to ${res?.to || "your admin address"}. Check the inbox (and Spam).` }),
+    onError: (err: unknown) =>
+      setMailMsg({ type: "error", text: err instanceof Error ? err.message : "Could not send the test email." }),
+  });
+
+  const handleSave = (e: React.FormEvent) => {
+    e.preventDefault();
+    setMsg(null);
+    saveMutation.mutate();
   };
 
+  const handlePasswordSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setPwMsg(null);
+    if (newPassword.length < minPasswordLength) {
+      setPwMsg({ type: "error", text: `New password must be at least ${minPasswordLength} characters.` });
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPwMsg({ type: "error", text: "New passwords do not match." });
+      return;
+    }
+    passwordMutation.mutate();
+  };
+
+  const sections: { id: Section; label: string; icon: React.ElementType }[] = [
+    { id: "support", label: "Support", icon: Globe },
+    { id: "security", label: "Security", icon: Lock },
+    { id: "plans", label: "Plans", icon: Layers },
+    { id: "payments", label: "Payments", icon: Wallet },
+    { id: "recycle", label: "Recycle Bin", icon: Trash2 },
+  ];
+
+  const SaveBar = (
+    <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-3">
+      {msg && <div className="sm:mr-auto sm:flex-1"><Banner type={msg.type} text={msg.text} /></div>}
+      <button
+        type="submit"
+        disabled={saveMutation.isPending || isLoading}
+        className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#1e382b] hover:bg-[#162a20] px-5 py-2.5 text-sm font-semibold text-white active:scale-[0.98] transition cursor-pointer disabled:opacity-60"
+      >
+        <Save className="h-4 w-4" />
+        {saveMutation.isPending ? "Saving…" : "Save changes"}
+      </button>
+    </div>
+  );
+
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="bg-[#faf7f2] rounded-2xl p-6 border border-[#e5ded4]">
-        <div className="flex items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-[#ebe3d7] text-[#1e382b] border border-[#d6cec3]">
-            <Settings className="h-3.5 w-3.5 text-[#1e382b]" /> Platform Administration
-          </span>
-        </div>
-        <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-[#1f2421] mt-2">
-          System-Level Settings & Configuration
-        </h1>
-        <p className="text-xs sm:text-sm text-[#6c726d] font-medium mt-1">
-          Configure platform parameters, owner support channels, security policies, and operational controls
-        </p>
+    <div className="space-y-5 max-w-6xl font-sans">
+      <div>
+        <h1 className="font-serif text-2xl sm:text-3xl text-[#1f2421] font-normal tracking-tight">System Settings</h1>
+        <p className="text-sm text-[#7a6f60] mt-1">Support contacts, security, owner payments and deleted owners.</p>
       </div>
 
-      {statusMsg && (
-        <div
-          className={`flex items-center gap-2 rounded-xl p-4 text-sm ${
-            statusMsg.type === "success"
-              ? "border border-emerald-200 bg-emerald-50 text-emerald-800"
-              : "border border-rose-200 bg-rose-50 text-rose-800"
-          }`}
-        >
-          {statusMsg.type === "success" ? (
-            <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0" />
-          ) : (
-            <AlertCircle className="h-5 w-5 text-rose-600 shrink-0" />
-          )}
-          <span className="font-semibold">{statusMsg.text}</span>
+      {/* Section switcher */}
+      <div className="grid grid-cols-3 sm:grid-flow-col gap-1 rounded-xl border border-[#e5ded4] bg-[#faf7f2] p-1 sm:inline-grid sm:w-auto">
+        {sections.map((s) => (
+          <button
+            key={s.id}
+            type="button"
+            onClick={() => setSection(s.id)}
+            className={`flex items-center justify-center gap-1.5 sm:gap-2 rounded-lg px-2.5 sm:px-4 py-2.5 text-xs sm:text-sm font-semibold transition cursor-pointer ${
+              section === s.id ? "bg-[#1e382b] text-white shadow-xs" : "text-[#7a6f60] hover:text-[#1f2421]"
+            }`}
+          >
+            <s.icon className="h-4 w-4" />
+            {s.label}
+          </button>
+        ))}
+      </div>
+
+      {section === "plans" ? (
+        <PlansManager />
+      ) : section === "payments" ? (
+        <OwnerPaymentsPanel />
+      ) : section === "recycle" ? (
+        <OwnerRecycleBin />
+      ) : isLoading ? (
+        <div className="py-16 flex justify-center">
+          <div className="h-7 w-7 animate-spin rounded-full border-[3px] border-[#1e382b] border-t-transparent" />
         </div>
-      )}
-
-      <form onSubmit={handleSaveSettings} className="space-y-6">
-        {/* Section 1: Platform Identity & General Info */}
-        <div className="rounded-2xl border border-[#e5ded4] bg-[#faf7f2] p-6">
-          <div className="flex items-center gap-2.5 mb-4 pb-3 border-b border-[#e5ded4]">
-            <div className="p-2 rounded-xl bg-[#ebe3d7] text-[#1e382b]">
-              <Globe className="h-5 w-5" />
-            </div>
+      ) : section === "support" ? (
+        <form onSubmit={handleSave} className="space-y-5">
+          <Card title="Platform" description="The name shown across the owner portals.">
             <div>
-              <h3 className="font-extrabold text-[#1f2421] text-base">Platform Identity & General Information</h3>
-              <p className="text-xs text-[#6c726d] font-medium">Core metadata shown across administrative and owner portals</p>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-bold text-[#1f2421]">Platform Brand Name</label>
+              <label className="block text-xs font-semibold text-[#1f2421] mb-1.5">Platform name</label>
               <input
                 type="text"
                 required
                 value={platformName}
                 onChange={(e) => setPlatformName(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-[#d6cec3] bg-white px-3.5 py-2.5 text-sm text-[#1f2421] focus:border-[#1e382b] focus:ring-2 focus:ring-[#1e382b]/20 focus:outline-none"
+                className={`${inputCls} px-3.5`}
               />
             </div>
+          </Card>
 
-            <div>
-              <label className="block text-xs font-bold text-[#1f2421]">Operating Timezone & Currency</label>
-              <input
-                type="text"
-                disabled
-                value="Asia/Karachi (PKT, UTC+5) • PKR (Pakistani Rupee)"
-                className="mt-1 w-full rounded-xl border border-[#d6cec3] bg-[#ebe3d7]/50 px-3.5 py-2.5 text-sm text-[#6c726d] cursor-not-allowed font-medium"
-              />
-            </div>
-          </div>
-        </div>
-
-        {/* Section 2: Owner Support & Assistance Channels */}
-        <div className="rounded-2xl border border-[#e5ded4] bg-[#faf7f2] p-6">
-          <div className="flex items-center gap-2.5 mb-4 pb-3 border-b border-[#e5ded4]">
-            <div className="p-2 rounded-xl bg-emerald-50 text-emerald-700">
-              <Phone className="h-5 w-5" />
-            </div>
-            <div>
-              <h3 className="font-extrabold text-[#1f2421] text-base">Hall Owner Support & Helpdesk Channels</h3>
-              <p className="text-xs text-[#6c726d] font-medium">Helpline and communication channels provided to hall owners for assistance</p>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div>
-              <label className="block text-xs font-bold text-[#1f2421]">Direct Support Phone Hotline</label>
-              <div className="relative mt-1">
-                <input
-                  type="text"
-                  required
-                  value={supportPhone}
-                  onChange={(e) => setSupportPhone(e.target.value)}
-                  className="w-full rounded-xl border border-[#d6cec3] bg-white px-3.5 py-2.5 pl-9 text-sm text-[#1f2421] focus:border-[#1e382b] focus:ring-2 focus:ring-[#1e382b]/20 focus:outline-none"
-                />
-                <Phone className="h-4 w-4 text-[#7a7368] absolute left-3 top-1/2 -translate-y-1/2" />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold text-[#1f2421]">WhatsApp Assistance Hotline</label>
-              <div className="relative mt-1">
-                <input
-                  type="text"
-                  required
-                  value={supportWhatsApp}
-                  onChange={(e) => setSupportWhatsApp(e.target.value)}
-                  className="w-full rounded-xl border border-[#d6cec3] bg-white px-3.5 py-2.5 pl-9 text-sm text-[#1f2421] focus:border-[#1e382b] focus:ring-2 focus:ring-[#1e382b]/20 focus:outline-none"
-                />
-                <MessageSquare className="h-4 w-4 text-emerald-600 absolute left-3 top-1/2 -translate-y-1/2" />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold text-[#1f2421]">Official Support Email</label>
-              <div className="relative mt-1">
-                <input
-                  type="email"
-                  required
-                  value={supportEmail}
-                  onChange={(e) => setSupportEmail(e.target.value)}
-                  className="w-full rounded-xl border border-[#d6cec3] bg-white px-3.5 py-2.5 pl-9 text-sm text-[#1f2421] focus:border-[#1e382b] focus:ring-2 focus:ring-[#1e382b]/20 focus:outline-none"
-                />
-                <Mail className="h-4 w-4 text-[#7a7368] absolute left-3 top-1/2 -translate-y-1/2" />
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Section 3: Owner Access, Security & Direct Hall Creation */}
-        <div className="rounded-2xl border border-[#e5ded4] bg-[#faf7f2] p-6">
-          <div className="flex items-center gap-2.5 mb-4 pb-3 border-b border-[#e5ded4]">
-            <div className="p-2 rounded-xl bg-amber-50 text-amber-700">
-              <Lock className="h-5 w-5" />
-            </div>
-            <div>
-              <h3 className="font-extrabold text-[#1f2421] text-base">Security Policies & Hall Creation Flow</h3>
-              <p className="text-xs text-[#6c726d] font-medium">Owner account policies, authentication parameters, and publishing rights</p>
-            </div>
-          </div>
-
-          <div className="space-y-4">
-            {/* Direct Hall Creation Policy Toggle */}
-            <div className="flex items-center justify-between p-4 rounded-xl border border-[#e5ded4] bg-[#ebe3d7]/30">
-              <div className="pr-4">
-                <p className="text-sm font-bold text-[#1f2421]">Direct Hall Activation (Auto-Approved)</p>
-                <p className="text-xs text-[#6c726d] mt-0.5">
-                  When owners create a hall, it is instantly approved and ready for Day & Night bookings without requiring Super Admin manual review.
-                </p>
-              </div>
-              <label className="relative inline-flex items-center cursor-pointer shrink-0">
-                <input
-                  type="checkbox"
-                  checked={instantHallApproval}
-                  onChange={(e) => setInstantHallApproval(e.target.checked)}
-                  className="sr-only peer"
-                />
-                <div className="w-11 h-6 bg-[#d6cec3] peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#1e382b]"></div>
-              </label>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
+          <Card
+            title="Support contacts"
+            description="Shown on the login page so owners know how to reach you."
+          >
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div>
-                <label className="block text-xs font-bold text-[#1f2421]">Minimum Password Length</label>
+                <label className="block text-xs font-semibold text-[#1f2421] mb-1.5">Mobile number</label>
+                <div className="relative">
+                  <Phone className="h-4 w-4 text-[#a89f92] absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input type="text" value={supportPhone} onChange={(e) => setSupportPhone(e.target.value)} placeholder="+92 300 1234567" className={`${inputCls} pl-9 pr-3`} />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-[#1f2421] mb-1.5">WhatsApp number</label>
+                <div className="relative">
+                  <MessageSquare className="h-4 w-4 text-[#a89f92] absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input type="text" value={supportWhatsApp} onChange={(e) => setSupportWhatsApp(e.target.value)} placeholder="+92 300 1234567" className={`${inputCls} pl-9 pr-3`} />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-[#1f2421] mb-1.5">Support email</label>
+                <div className="relative">
+                  <Mail className="h-4 w-4 text-[#a89f92] absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input type="email" value={supportEmail} onChange={(e) => setSupportEmail(e.target.value)} placeholder="support@example.com" className={`${inputCls} pl-9 pr-3`} />
+                </div>
+              </div>
+            </div>
+          </Card>
+
+          {SaveBar}
+        </form>
+      ) : (
+        <div className="space-y-5">
+          {/* Email notifications */}
+          <Card
+            title="Email notifications"
+            description="Sent automatically from your Gmail: welcome + free-trial start, 'trial ends tomorrow', 'trial ended', and a 'new owner signed up' alert to you."
+          >
+            {mailMsg && <Banner type={mailMsg.type} text={mailMsg.text} />}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <p className="text-xs text-[#7a6f60]">
+                Email settings live in the backend <code className="rounded bg-[#f3eee6] px-1">.env.local</code> file (SMTP_*). Send a test to check they work.
+              </p>
+              <button
+                type="button"
+                disabled={testMailMutation.isPending}
+                onClick={() => {
+                  setMailMsg(null);
+                  testMailMutation.mutate();
+                }}
+                className="inline-flex items-center justify-center gap-2 rounded-lg border border-[#d6cec3] bg-white hover:bg-[#faf7f2] px-4 py-2.5 text-sm font-semibold text-[#1f2421] cursor-pointer disabled:opacity-60 shrink-0"
+              >
+                <Send className="h-4 w-4" />
+                {testMailMutation.isPending ? "Sending…" : "Send test email"}
+              </button>
+            </div>
+          </Card>
+
+          {/* Change own password */}
+          <form onSubmit={handlePasswordSubmit}>
+            <Card title="Change your password" description="You'll be signed out on every device after changing it.">
+              {pwMsg && <Banner type={pwMsg.type} text={pwMsg.text} />}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                {[
+                  { label: "Current password", value: currentPassword, set: setCurrentPassword, auto: "current-password" },
+                  { label: "New password", value: newPassword, set: setNewPassword, auto: "new-password" },
+                  { label: "Confirm new password", value: confirmPassword, set: setConfirmPassword, auto: "new-password" },
+                ].map((f) => (
+                  <div key={f.label}>
+                    <label className="block text-xs font-semibold text-[#1f2421] mb-1.5">{f.label}</label>
+                    <div className="relative">
+                      <KeyRound className="h-4 w-4 text-[#a89f92] absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type={showPw ? "text" : "password"}
+                        required
+                        autoComplete={f.auto}
+                        value={f.value}
+                        onChange={(e) => f.set(e.target.value)}
+                        className={`${inputCls} pl-9 pr-3`}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-3">
+                <button
+                  type="button"
+                  onClick={() => setShowPw((v) => !v)}
+                  className="inline-flex items-center gap-1.5 self-start text-xs font-semibold text-[#7a6f60] hover:text-[#1f2421] cursor-pointer"
+                >
+                  {showPw ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                  {showPw ? "Hide passwords" : "Show passwords"}
+                </button>
+                <button
+                  type="submit"
+                  disabled={passwordMutation.isPending}
+                  className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#1e382b] hover:bg-[#162a20] px-5 py-2.5 text-sm font-semibold text-white cursor-pointer disabled:opacity-60"
+                >
+                  <ShieldCheck className="h-4 w-4" />
+                  {passwordMutation.isPending ? "Updating…" : "Update password"}
+                </button>
+              </div>
+            </Card>
+          </form>
+
+          {/* Platform security */}
+          <form onSubmit={handleSave} className="space-y-5">
+            <Card title="Platform security" description="These rules apply to the whole platform immediately.">
+              <div className="flex items-start justify-between gap-4 rounded-xl border border-[#e5ded4] bg-[#fcfaf7] p-4">
+                <div className="flex items-start gap-3 min-w-0">
+                  <div className="h-9 w-9 shrink-0 rounded-lg bg-amber-50 border border-amber-200 flex items-center justify-center">
+                    <Wrench className="h-4 w-4 text-amber-700" />
+                  </div>
+                  <div>
+                    <p className="text-sm font-semibold text-[#1f2421]">Maintenance mode</p>
+                    <p className="text-xs text-[#7a6f60] mt-0.5">
+                      Owners and staff can't sign in or use the portal while this is on. Super Admin is not affected.
+                    </p>
+                  </div>
+                </div>
+                <Switch checked={maintenanceMode} onChange={setMaintenanceMode} label="Maintenance mode" />
+              </div>
+
+              <div className="max-w-xs">
+                <label className="block text-xs font-semibold text-[#1f2421] mb-1.5">Minimum password length</label>
                 <input
                   type="number"
                   min={6}
                   max={24}
                   value={minPasswordLength}
-                  onChange={(e) => setMinPasswordLength(parseInt(e.target.value, 10) || 6)}
-                  className="mt-1 w-full rounded-xl border border-[#d6cec3] bg-white px-3.5 py-2.5 text-sm text-[#1f2421] focus:border-[#1e382b] focus:ring-2 focus:ring-[#1e382b]/20 focus:outline-none"
+                  onChange={(e) => setMinPasswordLength(Math.min(24, Math.max(6, parseInt(e.target.value, 10) || 6)))}
+                  className={`${inputCls} px-3.5`}
                 />
-                <p className="text-[11px] text-[#6c726d] mt-1">Applies to all newly created owner passwords and resets.</p>
+                <p className="text-xs text-[#7a6f60] mt-1.5">
+                  Enforced on sign-up, new owners and staff, and password resets (6–24).
+                </p>
               </div>
+            </Card>
 
-              <div>
-                <label className="block text-xs font-bold text-[#1f2421]">Owner Session Timeout (Days)</label>
-                <input
-                  type="number"
-                  min={1}
-                  max={90}
-                  value={sessionTimeoutDays}
-                  onChange={(e) => setSessionTimeoutDays(parseInt(e.target.value, 10) || 30)}
-                  className="mt-1 w-full rounded-xl border border-[#d6cec3] bg-white px-3.5 py-2.5 text-sm text-[#1f2421] focus:border-[#1e382b] focus:ring-2 focus:ring-[#1e382b]/20 focus:outline-none"
-                />
-                <p className="text-[11px] text-[#6c726d] mt-1">Duration before refresh tokens require renewed authentication.</p>
-              </div>
-            </div>
-          </div>
+            {SaveBar}
+          </form>
         </div>
-
-        {/* Section 4: Operational Health & Infrastructure */}
-        <div className="rounded-2xl border border-[#e5ded4] bg-[#faf7f2] p-6">
-          <div className="flex items-center gap-2.5 mb-4 pb-3 border-b border-[#e5ded4]">
-            <div className="p-2 rounded-xl bg-indigo-50 text-indigo-700">
-              <Server className="h-5 w-5" />
-            </div>
-            <div>
-              <h3 className="font-extrabold text-[#1f2421] text-base">Operational Infrastructure & Health</h3>
-              <p className="text-xs text-[#6c726d] font-medium">Real-time server daemons, background schedulers, and database status</p>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div className="p-3.5 rounded-xl border border-[#e5ded4] bg-[#ebe3d7]/40">
-              <div className="flex items-center gap-2 text-xs font-bold text-[#6c726d] uppercase tracking-wider">
-                <Database className="h-4 w-4 text-emerald-600" />
-                <span>PostgreSQL DB</span>
-              </div>
-              <p className="font-bold text-sm text-emerald-700 mt-1 flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-emerald-500" /> Connected (Prisma)
-              </p>
-              <p className="text-[11px] text-[#6c726d] mt-0.5">Chamkani Gathering Hall</p>
-            </div>
-
-            <div className="p-3.5 rounded-xl border border-[#e5ded4] bg-[#ebe3d7]/40">
-              <div className="flex items-center gap-2 text-xs font-bold text-[#6c726d] uppercase tracking-wider">
-                <Clock className="h-4 w-4 text-indigo-600" />
-                <span>Hold Scheduler</span>
-              </div>
-              <p className="font-bold text-sm text-indigo-700 mt-1 flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-indigo-500" /> Active Daemon
-              </p>
-              <p className="text-[11px] text-[#6c726d] mt-0.5">Auto-checks holds every 60s</p>
-            </div>
-
-            <div className="p-3.5 rounded-xl border border-[#e5ded4] bg-[#ebe3d7]/40">
-              <div className="flex items-center gap-2 text-xs font-bold text-[#6c726d] uppercase tracking-wider">
-                <ShieldCheck className="h-4 w-4 text-[#1e382b]" />
-                <span>Security Engine</span>
-              </div>
-              <p className="font-bold text-sm text-[#1f2421] mt-1 flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-emerald-500" /> JWT + Argon2/Bcrypt
-              </p>
-              <p className="text-[11px] text-[#6c726d] mt-0.5">Strict RBAC Enforced</p>
-            </div>
-          </div>
-        </div>
-
-        {/* Submit Actions */}
-        <div className="flex items-center justify-end gap-3 pt-2">
-          <button
-            type="submit"
-            className="inline-flex items-center gap-2 rounded-xl bg-[#1e382b] hover:bg-[#162a20] px-6 py-3 text-xs sm:text-sm font-bold text-white active:scale-95 transition cursor-pointer"
-          >
-            <Save className="h-4 w-4" />
-            <span>Save System Settings</span>
-          </button>
-        </div>
-      </form>
+      )}
     </div>
   );
 }

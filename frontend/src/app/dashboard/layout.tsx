@@ -3,9 +3,13 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/context/auth-context";
+import { hallApi } from "@/services/api/hall.api";
 import { useScrollLock } from "@/hooks/use-scroll-lock";
 import { NotificationBell } from "@/components/notifications/notification-bell";
+import { TrialBadge } from "@/components/plans/trial-badge";
+import { STAFF_PERMISSIONS, StaffPermission } from "@/lib/permissions";
 import {
   LayoutDashboard,
   Building2,
@@ -19,7 +23,6 @@ import {
   Menu,
   X,
   AlertCircle,
-  Search,
   Bell,
   Sun,
   Moon,
@@ -30,32 +33,134 @@ import {
   Plus,
 } from "lucide-react";
 
-const NAV_ITEMS = [
-  { name: "Overview", href: "/dashboard", icon: LayoutDashboard },
-  { name: "My Halls", href: "/dashboard/halls", icon: Building2 },
-  { name: "Availability Calendar", href: "/dashboard/calendar", icon: CalendarDays },
-  { name: "Bookings", href: "/dashboard/bookings", icon: CalendarCheck2 },
-  { name: "Customers & Ledger", href: "/dashboard/customers", icon: Users },
-  { name: "Payments", href: "/dashboard/payments", icon: CreditCard },
-  { name: "Income Reports", href: "/dashboard/reports", icon: BarChart3 },
-  { name: "Settings", href: "/dashboard/settings", icon: Settings },
+const NAV_ITEMS: {
+  name: string;
+  href: string;
+  icon: any;
+  requiredPerms: StaffPermission[];
+}[] = [
+  {
+    name: "Overview",
+    href: "/dashboard",
+    icon: LayoutDashboard,
+    requiredPerms: [STAFF_PERMISSIONS.DASHBOARD_ACCESS],
+  },
+  {
+    name: "Availability Calendar",
+    href: "/dashboard/calendar",
+    icon: CalendarDays,
+    requiredPerms: [STAFF_PERMISSIONS.MANAGE_CALENDAR],
+  },
+  {
+    name: "Bookings",
+    href: "/dashboard/bookings",
+    icon: CalendarCheck2,
+    requiredPerms: [STAFF_PERMISSIONS.MANAGE_BOOKINGS],
+  },
+  {
+    name: "Customers & Ledger",
+    href: "/dashboard/customers",
+    icon: Users,
+    requiredPerms: [
+      STAFF_PERMISSIONS.MANAGE_BOOKINGS,
+      STAFF_PERMISSIONS.MANAGE_PAYMENTS,
+      STAFF_PERMISSIONS.VIEW_PAYMENT_HISTORY,
+    ],
+  },
+  {
+    name: "Payments",
+    href: "/dashboard/payments",
+    icon: CreditCard,
+    requiredPerms: [STAFF_PERMISSIONS.MANAGE_PAYMENTS, STAFF_PERMISSIONS.VIEW_PAYMENT_HISTORY],
+  },
+  {
+    name: "Income Reports",
+    href: "/dashboard/reports",
+    icon: BarChart3,
+    requiredPerms: [STAFF_PERMISSIONS.VIEW_REPORTS],
+  },
+  {
+    name: "Settings",
+    href: "/dashboard/settings",
+    icon: Settings,
+    requiredPerms: [
+      STAFF_PERMISSIONS.MANAGE_HALL_SETTINGS,
+      STAFF_PERMISSIONS.MANAGE_STAFF,
+      STAFF_PERMISSIONS.MANAGE_BOOKINGS,
+    ],
+  },
 ];
 
-const MOBILE_BOTTOM_NAV = [
-  { name: "Overview", href: "/dashboard", icon: LayoutDashboard },
-  { name: "Calendar", href: "/dashboard/calendar", icon: CalendarDays },
-  { name: "Bookings", href: "/dashboard/bookings", icon: CalendarCheck2 },
-  { name: "Halls", href: "/dashboard/halls", icon: Building2 },
-  { name: "Customers", href: "/dashboard/customers", icon: Users },
+const MOBILE_BOTTOM_NAV: {
+  name: string;
+  href: string;
+  icon: any;
+  requiredPerms: StaffPermission[];
+}[] = [
+  {
+    name: "Overview",
+    href: "/dashboard",
+    icon: LayoutDashboard,
+    requiredPerms: [STAFF_PERMISSIONS.DASHBOARD_ACCESS],
+  },
+  {
+    name: "Calendar",
+    href: "/dashboard/calendar",
+    icon: CalendarDays,
+    requiredPerms: [STAFF_PERMISSIONS.MANAGE_CALENDAR],
+  },
+  {
+    name: "Bookings",
+    href: "/dashboard/bookings",
+    icon: CalendarCheck2,
+    requiredPerms: [STAFF_PERMISSIONS.MANAGE_BOOKINGS],
+  },
+  {
+    name: "Payments",
+    href: "/dashboard/payments",
+    icon: CreditCard,
+    requiredPerms: [STAFF_PERMISSIONS.MANAGE_PAYMENTS, STAFF_PERMISSIONS.VIEW_PAYMENT_HISTORY],
+  },
+  {
+    name: "Customers",
+    href: "/dashboard/customers",
+    icon: Users,
+    requiredPerms: [
+      STAFF_PERMISSIONS.MANAGE_BOOKINGS,
+      STAFF_PERMISSIONS.MANAGE_PAYMENTS,
+      STAFF_PERMISSIONS.VIEW_PAYMENT_HISTORY,
+    ],
+  },
 ];
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
-  const { user, isLoading, logout, brandSettings } = useAuth();
+  const { user, isLoading, logout, hasPermission, brandSettings, updateBrandSettings } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [searchQuery, setSearchQuery] = useState("");
+
+  const visibleNavItems = NAV_ITEMS.filter((item) => hasPermission(item.requiredPerms));
+  const visibleMobileNavItems = MOBILE_BOTTOM_NAV.filter((item) =>
+    hasPermission(item.requiredPerms)
+  );
+
+  // Ensure the active owner/staff hall name is synced in the sidebar immediately after login/account switch
+  const { data: ownerHallData } = useQuery({
+    queryKey: ["owner-hall-single", user?.ownerId || user?.id],
+    queryFn: async () => {
+      const res = await hallApi.getAll();
+      const list = (res as any)?.halls || [];
+      return list[0] || null;
+    },
+    enabled: !!user && (user.role === "HALL_OWNER" || user.role === "STAFF"),
+  });
+
+  useEffect(() => {
+    if (ownerHallData?.name && ownerHallData.name !== brandSettings.hallName) {
+      updateBrandSettings({ hallName: ownerHallData.name });
+    }
+  }, [ownerHallData?.name, brandSettings.hallName, updateBrandSettings]);
 
   useScrollLock(mobileMenuOpen);
 
@@ -93,40 +198,16 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     );
   }
 
-  if (user.status === "PENDING") {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-[#f5f0e8] p-4">
-        <div className="max-w-md rounded-2xl border border-amber-200 bg-[#faf7f2] p-7 text-center">
-          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-xl bg-amber-100 text-amber-600">
-            <AlertCircle className="h-7 w-7" />
-          </div>
-          <h2 className="mt-4 text-xl font-bold text-[#1f2421]">Account Pending Approval</h2>
-          <p className="mt-2 text-sm text-[#6c726d] leading-relaxed">
-            Welcome, <strong>{user.name}</strong>. Your Hall Owner account is currently pending verification by the Super Admin. You will receive full access once approved.
-          </p>
-          <div className="mt-6">
-            <button
-              onClick={() => logout()}
-              className="w-full rounded-xl bg-[#ebe3d7] py-3 text-sm font-bold text-[#1f2421] hover:bg-[#dfd6c8] transition"
-            >
-              Sign Out
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  if (user.status === "BLOCKED" || user.status === "REJECTED") {
+  if (user.role === "HALL_OWNER" && user.status !== "APPROVED") {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#f5f0e8] p-4">
         <div className="max-w-md rounded-2xl border border-red-200 bg-[#faf7f2] p-7 text-center">
           <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-xl bg-red-100 text-red-600">
             <AlertCircle className="h-7 w-7" />
           </div>
-          <h2 className="mt-4 text-xl font-bold text-[#1f2421]">Account {user.status}</h2>
+          <h2 className="mt-4 text-xl font-bold text-[#1f2421]">Account Blocked</h2>
           <p className="mt-2 text-sm text-[#6c726d] leading-relaxed">
-            Your Hall Owner account has been {user.status.toLowerCase()}. Please contact system administration for assistance.
+            Your Hall Owner account has been blocked by the administrator. Please contact support for assistance.
           </p>
           <div className="mt-6">
             <button
@@ -140,13 +221,6 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       </div>
     );
   }
-
-  const handleGlobalSearch = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (searchQuery.trim()) {
-      router.push(`/dashboard/bookings?search=${encodeURIComponent(searchQuery.trim())}`);
-    }
-  };
 
   return (
     <div className="min-h-screen lg:h-screen lg:max-h-screen bg-[#f5f0e8] flex overflow-hidden">
@@ -196,7 +270,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         {/* Navigation Items with matching Frosted Glass Sheen */}
         {!sidebarCollapsed ? (
           <nav className="flex-1 space-y-1 p-3 overflow-y-auto overflow-x-hidden [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
-            {NAV_ITEMS.map((item) => {
+            {visibleNavItems.map((item) => {
               const Icon = item.icon;
               const isActive = pathname === item.href;
               return (
@@ -217,18 +291,13 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                     />
                     <span className="truncate">{item.name}</span>
                   </div>
-                  {item.name === "Availability Calendar" && (
-                    <span className="px-2 py-0.5 rounded-full border border-lime-400/60 text-lime-400 text-[9px] font-bold">
-                      Live
-                    </span>
-                  )}
                 </Link>
               );
             })}
           </nav>
         ) : (
           <nav className="flex-1 space-y-2 py-2 overflow-visible">
-            {NAV_ITEMS.map((item) => {
+            {visibleNavItems.map((item) => {
               const Icon = item.icon;
               const isActive = pathname === item.href;
               return (
@@ -242,9 +311,6 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                     }`}
                   >
                     <Icon className={`h-4.5 w-4.5 shrink-0 transition-transform duration-200 group-hover:scale-110 ${isActive ? "text-white" : "text-white/60 group-hover:text-white"}`} />
-                    {item.name === "Availability Calendar" && (
-                      <span className="absolute bottom-1 right-1 h-1.5 w-1.5 rounded-full bg-lime-400 shadow-[0_0_6px_#a3e635]" />
-                    )}
                   </Link>
 
                   {/* High-Contrast Light Popover Tooltip */}
@@ -302,8 +368,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       {/* ============================================================== */}
       <div className="flex flex-1 flex-col overflow-hidden h-full min-h-0 bg-[#f5f0e8]">
         {/* Professional Top Navigation Bar */}
-        <header className="h-14 lg:h-16 border-b border-[#e5ded4] bg-[#faf7f2] px-3 sm:px-6 flex items-center justify-between shrink-0 z-30 transition-colors">
-          <div className="flex items-center gap-2 sm:gap-3 flex-1 max-w-xl min-w-0 mr-2 sm:mr-4">
+        <header className="h-12 border-b border-[#e5ded4] bg-[#faf7f2] px-3 sm:px-6 flex items-center justify-between shrink-0 z-30 transition-colors">
+          <div className="flex items-center gap-2 sm:gap-3">
             {/* Hamburger Toggle Button: Collapses Desktop Sidebar, Opens Mobile Drawer */}
             <button
               onClick={() => {
@@ -319,24 +385,15 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             >
               <Menu className="h-5 w-5" />
             </button>
-
-            {/* Global Search Bar */}
-            <form onSubmit={handleGlobalSearch} className="relative flex-1 min-w-0 max-w-md">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 sm:h-4 sm:w-4 text-[#7a7368]" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search..."
-                className="w-full pl-8 sm:pl-10 pr-3 sm:pr-4 py-1.5 sm:py-2 text-xs bg-[#ebe3d7]/60 border border-[#d6cec3] rounded-full focus:bg-white focus:border-[#1e382b] focus:outline-none focus:ring-2 focus:ring-[#1e382b]/20 transition-all text-[#1f2421] placeholder:text-[#7a7368]"
-              />
-            </form>
           </div>
 
           {/* Right Header Controls */}
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            {/* Free-trial owners: days left + plans */}
+            {user.role === "HALL_OWNER" && <TrialBadge trialEndsAt={user.trialEndsAt} />}
+
             {/* Functional Real-Time Notification Bell Dropdown */}
-            <NotificationBell role="HALL_OWNER" />
+            <NotificationBell role={user.role === "STAFF" ? "STAFF" : "HALL_OWNER"} />
 
             {/* User Profile Avatar */}
             <div className="flex items-center gap-2 pl-2 border-l border-[#e5ded4] shrink-0">
@@ -345,7 +402,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               </div>
               <div className="hidden md:block">
                 <p className="text-xs font-bold text-[#1f2421] leading-tight">{user.name}</p>
-                <p className="text-[10px] text-[#6c726d] font-medium leading-tight">Hall Owner</p>
+                <p className="text-[10px] text-[#6c726d] font-medium leading-tight">
+                  {user.role === "STAFF" ? "Staff Member" : "Hall Owner"}
+                </p>
               </div>
             </div>
           </div>
@@ -399,7 +458,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             </div>
 
             <nav className="flex-1 space-y-1.5 overflow-y-auto overscroll-contain py-2 pr-1">
-              {NAV_ITEMS.map((item) => {
+              {visibleNavItems.map((item) => {
                 const Icon = item.icon;
                 const isActive = pathname === item.href;
                 return (
@@ -443,8 +502,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         <main
           className={`flex-1 min-h-0 bg-[#f5f0e8] ${
             pathname === "/dashboard/calendar"
-              ? "overflow-y-auto p-0 flex flex-col pb-24 lg:pb-0"
-              : "overflow-y-auto p-3 sm:p-6 lg:p-8 pb-24 lg:pb-8"
+              ? "overflow-y-auto lg:overflow-hidden p-0 flex flex-col pb-24 lg:pb-0 h-full"
+              : "overflow-y-auto p-3 sm:p-5 lg:px-6 lg:py-5 pb-24 lg:pb-5"
           }`}
         >
           {children}
@@ -452,7 +511,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
         {/* Mobile Bottom Navigation Dock */}
         <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#faf7f2]/95 backdrop-blur-md border-t border-[#e5ded4] shadow-[0_-4px_20px_rgba(0,0,0,0.06)] px-2 py-1.5 flex items-center justify-around">
-          {MOBILE_BOTTOM_NAV.map((item) => {
+          {visibleMobileNavItems.map((item) => {
             const Icon = item.icon;
             const isActive = pathname === item.href;
             return (

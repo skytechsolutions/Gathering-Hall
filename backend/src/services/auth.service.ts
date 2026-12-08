@@ -3,14 +3,47 @@ import { hashPassword, comparePassword } from "../utils/password.js";
 import { signAccessToken, signRefreshToken, verifyRefreshToken } from "../utils/jwt.js";
 import { Role, OwnerStatus } from "@prisma/client";
 import { UserDTO, AuthPayload } from "../types/user.types.js";
+import { settingsService } from "./settings.service.js";
+import { sendSignupEmails } from "./trialEmail.service.js";
+import { ALL_STAFF_PERMISSIONS } from "../utils/permissions.js";
+import {
+  ensureStaffSchema,
+  getUserStaffMeta,
+  resolveEffectiveRoleAndPerms,
+} from "../utils/staffSchema.js";
+
+/** Length of the free trial offered on the sign-in page. */
+export const TRIAL_DAYS = 7;
+
+async function getTrialEndsAt(userId: string): Promise<Date | null> {
+  const rows = await prisma.$queryRaw<{ trialEndsAt: Date | null }[]>`
+    SELECT "trialEndsAt" FROM "users" WHERE id = ${userId} LIMIT 1
+  `;
+  return rows[0]?.trialEndsAt ?? null;
+}
 
 export class AuthService {
+  private async getHallContext(userId: string, isStaff: boolean, ownerId?: string | null) {
+    const targetOwnerId = isStaff && ownerId ? ownerId : userId;
+    const hall = await prisma.hall.findFirst({
+      where: { ownerId: targetOwnerId },
+      orderBy: { createdAt: "asc" },
+      select: { id: true, name: true },
+    });
+    return {
+      hallId: hall?.id || null,
+      hallName: hall?.name || null,
+    };
+  }
+
   async register(data: {
     name: string;
     email: string;
     phone: string;
     password: string;
+    trial?: boolean;
   }): Promise<{ user: UserDTO; message: string }> {
+    await ensureStaffSchema();
     const existing = await prisma.user.findFirst({
       where: {
         OR: [{ email: data.email.toLowerCase().trim() }, { phone: data.phone.trim() }],
@@ -24,6 +57,7 @@ export class AuthService {
       throw new Error("An account with this phone number already exists.");
     }
 
+    await settingsService.assertPasswordPolicy(data.password);
     const hashedPassword = await hashPassword(data.password);
 
     const user = await prisma.user.create({
@@ -33,8 +67,25 @@ export class AuthService {
         phone: data.phone.trim(),
         password: hashedPassword,
         role: Role.HALL_OWNER,
-        status: OwnerStatus.PENDING,
+        // Owners are active immediately; the Super Admin can block them later.
+        status: OwnerStatus.APPROVED,
       },
+    });
+
+    let trialEndsAt: Date | null = null;
+    if (data.trial) {
+      trialEndsAt = new Date(Date.now() + TRIAL_DAYS * 24 * 60 * 60 * 1000);
+      await prisma.$executeRaw`UPDATE "users" SET "trialEndsAt" = (${trialEndsAt.toISOString()}::timestamptz AT TIME ZONE 'UTC') WHERE id = ${user.id}`;
+    }
+
+    // Welcome email to the owner + "new owner" alert to the Super Admin (in the background)
+    sendSignupEmails({
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      phone: user.phone,
+      createdAt: user.createdAt,
+      trialEndsAt,
     });
 
     await prisma.auditLog.create({
@@ -50,16 +101,22 @@ export class AuthService {
       name: user.name,
       email: user.email,
       phone: user.phone,
-      role: user.role,
+      role: "HALL_OWNER",
       status: user.status,
+      isStaff: false,
+      ownerId: null,
+      permissions: ALL_STAFF_PERMISSIONS,
+      isActive: true,
+      hallId: null,
+      hallName: null,
+      trialEndsAt,
       createdAt: user.createdAt,
       updatedAt: user.updatedAt,
     };
 
     return {
       user: userDto,
-      message:
-        "Registration successful. Your account is currently PENDING approval by the Super Admin. You will be able to access the dashboard once approved.",
+      message: "Account created successfully. You can sign in now.",
     };
   }
 
@@ -72,6 +129,7 @@ export class AuthService {
     accessToken: string;
     refreshToken: string;
   }> {
+    await ensureStaffSchema();
     const user = await prisma.user.findUnique({
       where: { email: email.toLowerCase().trim() },
     });
@@ -85,25 +143,50 @@ export class AuthService {
       throw new Error("Invalid email or password.");
     }
 
-    // Role & Status Checks
-    if (user.role === Role.HALL_OWNER) {
-      if (user.status === OwnerStatus.PENDING) {
-        throw new Error("Your account is currently PENDING Super Admin approval. Please contact support.");
+    const meta = await getUserStaffMeta(user.id);
+    if (!meta) {
+      throw new Error("Invalid email or password.");
+    }
+
+    const resolved = resolveEffectiveRoleAndPerms(meta);
+
+    if (resolved.effectiveRole === "STAFF") {
+      if (!meta.isActive) {
+        throw new Error("Your staff account has been deactivated by the hall owner. Contact your owner.");
       }
-      if (user.status === OwnerStatus.BLOCKED) {
-        throw new Error("Your account has been BLOCKED by the Super Admin. Access denied.");
+      if (!resolved.ownerId) {
+        throw new Error("Staff account is missing an assigned hall owner.");
       }
-      if (user.status === OwnerStatus.REJECTED) {
-        throw new Error("Your registration request was REJECTED by the Super Admin.");
+      const parentOwner = await prisma.user.findUnique({
+        where: { id: resolved.ownerId },
+        select: { status: true },
+      });
+      if (!parentOwner || parentOwner.status !== OwnerStatus.APPROVED) {
+        throw new Error("Your hall owner's account is currently inactive or pending approval.");
+      }
+    } else if (user.role === Role.HALL_OWNER && user.status !== OwnerStatus.APPROVED) {
+      throw new Error("Your account has been BLOCKED by the Super Admin. Access denied.");
+    }
+
+    if (resolved.effectiveRole !== "SUPER_ADMIN") {
+      const policy = await settingsService.getSecurityPolicy();
+      if (policy.maintenanceMode) {
+        throw Object.assign(
+          new Error("The platform is under maintenance. Please try again shortly."),
+          { statusCode: 503 }
+        );
       }
     }
 
     const authPayload: AuthPayload = {
       userId: user.id,
       email: user.email,
-      role: user.role,
+      role: resolved.effectiveRole,
       name: user.name,
       status: user.status,
+      isStaff: meta.isStaff,
+      ownerId: resolved.ownerId,
+      permissions: resolved.effectivePermissions,
     };
 
     const accessToken = signAccessToken(authPayload);
@@ -126,17 +209,26 @@ export class AuthService {
         userId: user.id,
         action: "USER_LOGIN",
         ipAddress: ipAddress || null,
-        details: { role: user.role, email: user.email },
+        details: { role: resolved.effectiveRole, email: user.email, isStaff: meta.isStaff },
       },
     });
+
+    const hallCtx = await this.getHallContext(user.id, meta.isStaff, resolved.ownerId);
 
     const userDto: UserDTO = {
       id: user.id,
       name: user.name,
       email: user.email,
       phone: user.phone,
-      role: user.role,
+      role: resolved.effectiveRole,
       status: user.status,
+      isStaff: meta.isStaff,
+      ownerId: resolved.ownerId,
+      permissions: resolved.effectivePermissions,
+      isActive: meta.isActive,
+      hallId: hallCtx.hallId,
+      hallName: hallCtx.hallName,
+      trialEndsAt: await getTrialEndsAt(user.id),
       createdAt: user.createdAt,
       updatedAt: user.updatedAt,
     };
@@ -145,6 +237,7 @@ export class AuthService {
   }
 
   async refreshToken(oldRefreshToken: string): Promise<{ accessToken: string; refreshToken: string }> {
+    await ensureStaffSchema();
     let decoded: { userId: string };
     try {
       decoded = verifyRefreshToken(oldRefreshToken);
@@ -165,7 +258,23 @@ export class AuthService {
     }
 
     const user = savedToken.user;
-    if (user.role === Role.HALL_OWNER && user.status !== OwnerStatus.APPROVED) {
+    const meta = await getUserStaffMeta(user.id);
+    if (!meta) {
+      throw new Error("Account no longer exists.");
+    }
+    const resolved = resolveEffectiveRoleAndPerms(meta);
+
+    if (resolved.effectiveRole === "STAFF") {
+      if (!meta.isActive) {
+        throw new Error("Staff account is inactive.");
+      }
+      const parentOwner = resolved.ownerId
+        ? await prisma.user.findUnique({ where: { id: resolved.ownerId }, select: { status: true } })
+        : null;
+      if (!parentOwner || parentOwner.status !== OwnerStatus.APPROVED) {
+        throw new Error("Hall owner account is no longer active or approved.");
+      }
+    } else if (user.role === Role.HALL_OWNER && user.status !== OwnerStatus.APPROVED) {
       throw new Error("Account is no longer active or approved.");
     }
 
@@ -175,9 +284,12 @@ export class AuthService {
     const authPayload: AuthPayload = {
       userId: user.id,
       email: user.email,
-      role: user.role,
+      role: resolved.effectiveRole,
       name: user.name,
       status: user.status,
+      isStaff: meta.isStaff,
+      ownerId: resolved.ownerId,
+      permissions: resolved.effectivePermissions,
     };
 
     const newAccessToken = signAccessToken(authPayload);
@@ -195,6 +307,25 @@ export class AuthService {
     });
 
     return { accessToken: newAccessToken, refreshToken: newRefreshToken };
+  }
+
+  async changePassword(userId: string, currentPassword: string, newPassword: string): Promise<void> {
+    const user = await prisma.user.findUnique({ where: { id: userId } });
+    if (!user) throw Object.assign(new Error("User not found."), { statusCode: 404 });
+
+    const ok = await comparePassword(currentPassword, user.password);
+    if (!ok) throw Object.assign(new Error("Current password is incorrect."), { statusCode: 400 });
+    if (currentPassword === newPassword) {
+      throw Object.assign(new Error("New password must be different from the current one."), {
+        statusCode: 400,
+      });
+    }
+    await settingsService.assertPasswordPolicy(newPassword);
+
+    await prisma.user.update({ where: { id: userId }, data: { password: await hashPassword(newPassword) } });
+    // Sign out every other session; the caller keeps their current access token until it expires.
+    await prisma.refreshToken.deleteMany({ where: { userId } });
+    await prisma.auditLog.create({ data: { userId, action: "PASSWORD_CHANGED" } });
   }
 
   async logout(userId: string, refreshToken?: string): Promise<void> {
@@ -217,26 +348,34 @@ export class AuthService {
   }
 
   async getMe(userId: string): Promise<UserDTO> {
-    const user = await prisma.user.findUnique({
-      where: { id: userId },
-    });
-    if (!user) {
+    const meta = await getUserStaffMeta(userId);
+    if (!meta) {
       throw new Error("User not found.");
     }
+    const resolved = resolveEffectiveRoleAndPerms(meta);
+    const hallCtx = await this.getHallContext(meta.id, meta.isStaff, resolved.ownerId);
+
     return {
-      id: user.id,
-      name: user.name,
-      email: user.email,
-      phone: user.phone,
-      role: user.role,
-      status: user.status,
-      createdAt: user.createdAt,
-      updatedAt: user.updatedAt,
+      id: meta.id,
+      name: meta.name,
+      email: meta.email,
+      phone: meta.phone,
+      role: resolved.effectiveRole,
+      status: meta.status,
+      isStaff: meta.isStaff,
+      ownerId: resolved.ownerId,
+      permissions: resolved.effectivePermissions,
+      isActive: meta.isActive,
+      hallId: hallCtx.hallId,
+      hallName: hallCtx.hallName,
+      trialEndsAt: await getTrialEndsAt(meta.id),
+      createdAt: meta.createdAt,
+      updatedAt: meta.updatedAt,
     };
   }
 
   async updateProfile(userId: string, data: { name?: string; phone?: string }): Promise<UserDTO> {
-    const user = await prisma.user.update({
+    await prisma.user.update({
       where: { id: userId },
       data: {
         ...(data.name ? { name: data.name.trim() } : {}),
@@ -244,16 +383,7 @@ export class AuthService {
       },
     });
 
-    return {
-      id: user.id,
-      name: user.name,
-      email: user.email,
-      phone: user.phone,
-      role: user.role,
-      status: user.status,
-      createdAt: user.createdAt,
-      updatedAt: user.updatedAt,
-    };
+    return this.getMe(userId);
   }
 }
 
