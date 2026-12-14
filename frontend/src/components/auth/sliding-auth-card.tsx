@@ -1,5 +1,6 @@
 "use client";
 
+import { PhoneInput } from "@/components/ui/numeric-inputs";
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -702,9 +703,8 @@ export default function SlidingAuthCard({ initialMode = "signin" }: SlidingAuthC
                     Phone Number
                   </label>
                   <div className="relative">
-                    <input
+                    <PhoneInput
                       id="signup-phone"
-                      type="tel"
                       required
                       value={signUpForm.phone}
                       onChange={(e) => setSignUpForm({ ...signUpForm, phone: e.target.value })}

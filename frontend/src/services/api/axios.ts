@@ -1,4 +1,5 @@
 import axios, { AxiosRequestConfig } from "axios";
+import { SESSION_EXPIRED_EVENT, clearSession, getAccessToken, getRefreshToken, saveSession } from "@/lib/session";
 
 export const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api";
@@ -6,35 +7,48 @@ export const API_BASE_URL =
 const instance = axios.create({
   baseURL: API_BASE_URL,
   withCredentials: true,
+  // Without a limit a sleeping server leaves the screen loading forever
+  timeout: 45_000,
   headers: {
     "Content-Type": "application/json",
   },
 });
 
-let refreshPromise: Promise<string | null> | null = null;
+/** "expired" = sign in again. "unreachable" = network or server trouble, so stay signed in. */
+type RefreshResult = { token: string } | "expired" | "unreachable";
 
-async function refreshAccessToken(): Promise<string | null> {
+let refreshPromise: Promise<RefreshResult> | null = null;
+
+async function requestNewToken(failedToken: string | null): Promise<RefreshResult> {
+  // Another tab may have refreshed while we waited for the lock
+  const current = getAccessToken();
+  if (current && failedToken && current !== failedToken) return { token: current };
+
+  try {
+    const res = await axios.post(
+      `${API_BASE_URL}/auth/refresh`,
+      { refreshToken: getRefreshToken() ?? undefined },
+      { withCredentials: true, timeout: 45_000 }
+    );
+    const data = res.data?.data ?? res.data;
+    if (!data?.token) return "expired";
+    saveSession(data.token, data.refreshToken);
+    return { token: data.token };
+  } catch (error: any) {
+    const status = error.response?.status;
+    return status === 401 || status === 403 ? "expired" : "unreachable";
+  }
+}
+
+function refreshAccessToken(failedToken: string | null): Promise<RefreshResult> {
   if (!refreshPromise) {
-    refreshPromise = axios
-      .post(
-        `${API_BASE_URL}/auth/refresh`,
-        {},
-        { withCredentials: true }
-      )
-      .then((res) => {
-        const token = res.data?.data?.token ?? res.data?.token ?? null;
-        if (token && typeof window !== "undefined") {
-          try {
-            localStorage.setItem("auth_token", token);
-            document.cookie = `auth_token=${token}; path=/; max-age=${60 * 60 * 24 * 7}; SameSite=Lax`;
-          } catch {}
-        }
-        return token;
-      })
-      .catch(() => null)
-      .finally(() => {
-        refreshPromise = null;
-      });
+    // A refresh token works only once, so tabs must take turns
+    const run = () => requestNewToken(failedToken);
+    const locks = typeof navigator !== "undefined" ? navigator.locks : undefined;
+    const pending: Promise<RefreshResult> = locks ? locks.request("gh-refresh", run).then((r) => r) : run();
+    refreshPromise = pending.finally(() => {
+      refreshPromise = null;
+    });
   }
   return refreshPromise;
 }
@@ -42,7 +56,7 @@ async function refreshAccessToken(): Promise<string | null> {
 instance.interceptors.request.use((config) => {
   if (typeof window !== "undefined") {
     try {
-      const token = localStorage.getItem("auth_token");
+      const token = getAccessToken();
       if (token && !config.headers?.Authorization) {
         config.headers = config.headers || {};
         config.headers.Authorization = `Bearer ${token}`;
@@ -72,6 +86,10 @@ function formatApiError(error: any): Error {
     }
   }
 
+  if (error.code === "ECONNABORTED") {
+    message = "The server took too long to answer. Please try again.";
+  }
+
   if (message === "Endpoint not found") {
     message =
       "The server is out of date and is missing this feature. Restart the backend (run npm run dev in the backend folder), then try again.";
@@ -95,18 +113,22 @@ instance.interceptors.response.use(
 
     if (status === 401 && originalRequest && !originalRequest._retry && !isAuthEndpoint) {
       originalRequest._retry = true;
-      const newToken = await refreshAccessToken();
-      if (newToken) {
+      const sent = String(originalRequest.headers?.Authorization || "").replace("Bearer ", "") || null;
+      const result = await refreshAccessToken(sent);
+
+      if (typeof result === "object") {
         originalRequest.headers = originalRequest.headers || {};
-        originalRequest.headers.Authorization = `Bearer ${newToken}`;
+        originalRequest.headers.Authorization = `Bearer ${result.token}`;
         return instance(originalRequest);
       }
 
+      if (result === "unreachable") {
+        return Promise.reject(new Error("Could not reach the server. Check your internet connection and try again."));
+      }
+
       if (typeof window !== "undefined") {
-        try {
-          localStorage.removeItem("auth_token");
-          document.cookie = "auth_token=; path=/; max-age=0";
-        } catch {}
+        clearSession();
+        window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT));
       }
     }
 

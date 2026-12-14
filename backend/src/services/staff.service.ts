@@ -20,11 +20,18 @@ export interface StaffMemberDTO {
 }
 
 export class StaffService {
-  private async findScopedStaffOrThrow(staffId: string, actor: AuthPayload) {
+  private async findScopedStaffOrThrow(staffId: string, actor: AuthPayload, inRecycleBin = false) {
     const ownerId = getEffectiveOwnerId(actor);
     const meta = await getUserStaffMeta(staffId);
 
     if (!meta || !meta.isStaff || meta.ownerId !== ownerId) {
+      throw new Error("Staff member not found.");
+    }
+
+    const [row] = await prisma.$queryRaw<{ deleted: boolean }[]>`
+      SELECT "deletedAt" IS NOT NULL AS deleted FROM "users" WHERE id = ${staffId}
+    `;
+    if (Boolean(row?.deleted) !== inRecycleBin) {
       throw new Error("Staff member not found.");
     }
 
@@ -53,6 +60,7 @@ export class StaffService {
       FROM "users"
       WHERE COALESCE("isStaff", false) = true
         AND "ownerId" = ${ownerId}
+        AND "deletedAt" IS NULL
       ORDER BY "createdAt" DESC
     `;
 
@@ -85,7 +93,15 @@ export class StaffService {
       select: { id: true },
     });
     if (existing) {
-      throw new Error("An account with this email address already exists.");
+      const [recycled] = await prisma.$queryRaw<{ id: string }[]>`
+        SELECT id FROM "users"
+        WHERE id = ${existing.id} AND "ownerId" = ${ownerId} AND "deletedAt" IS NOT NULL
+      `;
+      throw new Error(
+        recycled
+          ? "An account with this email address already exists in the Recycle Bin. Restore it from Settings, or delete it permanently first."
+          : "An account with this email address already exists."
+      );
     }
 
     await settingsService.assertPasswordPolicy(data.password);
@@ -252,13 +268,58 @@ export class StaffService {
   async deleteStaff(actor: AuthPayload, staffId: string): Promise<void> {
     const { meta } = await this.findScopedStaffOrThrow(staffId, actor);
 
+    // Recycle Bin: the account is signed out and cannot log in, but can be restored.
+    // "deletedPrevStatus" remembers whether it was active.
     await prisma.refreshToken.deleteMany({ where: { userId: staffId } });
-    await prisma.user.delete({ where: { id: staffId } });
+    await prisma.$executeRaw`
+      UPDATE "users"
+      SET "deletedAt" = (NOW() AT TIME ZONE 'UTC'),
+          "deletedPrevStatus" = CASE WHEN COALESCE("isActive", true) THEN 'ACTIVE' ELSE 'INACTIVE' END,
+          "isActive" = false
+      WHERE id = ${staffId}
+    `;
 
     await prisma.auditLog.create({
       data: {
         userId: actor.userId,
         action: "STAFF_DELETED",
+        details: { staffId, email: meta.email, name: meta.name },
+      },
+    });
+  }
+
+  async listDeletedStaff(actor: AuthPayload) {
+    await ensureStaffSchema();
+    const ownerId = getEffectiveOwnerId(actor);
+    return prisma.$queryRaw<{ id: string; name: string; email: string; phone: string | null; deletedAt: Date }[]>`
+      SELECT id, name, email, phone, "deletedAt"
+      FROM "users"
+      WHERE COALESCE("isStaff", false) = true AND "ownerId" = ${ownerId} AND "deletedAt" IS NOT NULL
+      ORDER BY "deletedAt" DESC
+    `;
+  }
+
+  async restoreStaff(actor: AuthPayload, staffId: string): Promise<void> {
+    const { meta } = await this.findScopedStaffOrThrow(staffId, actor, true);
+    await prisma.$executeRaw`
+      UPDATE "users"
+      SET "isActive" = (COALESCE("deletedPrevStatus", 'ACTIVE') = 'ACTIVE'),
+          "deletedAt" = NULL,
+          "deletedPrevStatus" = NULL
+      WHERE id = ${staffId}
+    `;
+    await prisma.auditLog.create({
+      data: { userId: actor.userId, action: "STAFF_RESTORED", details: { staffId, email: meta.email } },
+    });
+  }
+
+  async purgeStaff(actor: AuthPayload, staffId: string): Promise<void> {
+    const { meta } = await this.findScopedStaffOrThrow(staffId, actor, true);
+    await prisma.user.delete({ where: { id: staffId } });
+    await prisma.auditLog.create({
+      data: {
+        userId: actor.userId,
+        action: "STAFF_PERMANENTLY_DELETED",
         details: { staffId, email: meta.email, name: meta.name },
       },
     });

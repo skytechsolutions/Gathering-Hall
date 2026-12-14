@@ -1,9 +1,10 @@
 import { z } from "zod";
+import { requiredPhone } from "./phone.js";
 
 export const registerSchema = z.object({
   name: z.string().min(2, "Name must be at least 2 characters").max(100),
   email: z.string().email("Invalid email address").toLowerCase().trim(),
-  phone: z.string().min(7, "Phone number must be at least 7 digits").max(20),
+  phone: requiredPhone(),
   password: z.string().min(6, "Password must be at least 6 characters"),
   trial: z.boolean().optional(),
 });
@@ -11,6 +12,11 @@ export const registerSchema = z.object({
 export const loginSchema = z.object({
   email: z.string().email("Invalid email address").toLowerCase().trim(),
   password: z.string().min(1, "Password is required"),
+});
+
+export const updateProfileSchema = z.object({
+  name: z.string().trim().min(2, "Name must be at least 2 characters").max(100).optional(),
+  phone: requiredPhone().or(z.literal("")).optional(),
 });
 
 export const changePasswordSchema = z.object({

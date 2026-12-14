@@ -150,3 +150,20 @@ export function computeAccountStatus(params: {
   if (totalPaid > 0) return "Partially Paid";
   return "Unpaid";
 }
+
+/**
+ * Delete rule: a booking with any money on it stays. Only unpaid or cancelled
+ * bookings can go to the Recycle Bin.
+ */
+export function canDeleteBooking(input: Parameters<typeof computeBookingFinancials>[0]): boolean {
+  if ((input.status || "").toUpperCase() === "CANCELLED") return true;
+  return computeBookingFinancials(input).totalPaid <= 0;
+}
+
+/** Cancel rule: a booking the customer has paid off can no longer be cancelled. */
+export function canCancelBooking(input: Parameters<typeof computeBookingFinancials>[0]): boolean {
+  const status = (input.status || "").toUpperCase();
+  if (status === "CANCELLED" || status === "BLOCKED") return false;
+  const fin = computeBookingFinancials(input);
+  return !(fin.totalPaid > 0 && fin.remainingBalance <= 0);
+}

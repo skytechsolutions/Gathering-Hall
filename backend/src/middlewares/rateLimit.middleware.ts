@@ -12,10 +12,11 @@ export const authRateLimiter = rateLimit({
   },
 });
 
-// General API rate limit: 200 requests per 15 minutes
+// General API rate limit. An open dashboard polls for notifications and each page makes several
+// calls, so a busy hall with staff on one connection needs plenty of room.
 export const apiRateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 200,
+  max: 1500,
   standardHeaders: true,
   legacyHeaders: false,
   message: {

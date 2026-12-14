@@ -2,7 +2,8 @@ import { NextResponse, type NextRequest } from "next/server";
 
 export async function proxy(request: NextRequest) {
   const url = request.nextUrl.clone();
-  const token = request.cookies.get("auth_token")?.value;
+  // Marker set by lib/session.ts; "auth_token" keeps sessions from before it working
+  const token = request.cookies.get("gh_session")?.value || request.cookies.get("auth_token")?.value;
 
   // Root redirect
   if (url.pathname === "/") {

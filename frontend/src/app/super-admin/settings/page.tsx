@@ -1,5 +1,6 @@
 "use client";
 
+import { NumberInput, PhoneInput } from "@/components/ui/numeric-inputs";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { settingsApi } from "@/services/api/settings.api";
@@ -268,14 +269,14 @@ export default function SuperAdminSettingsPage() {
                 <label className="block text-xs font-semibold text-[#1f2421] mb-1.5">Mobile number</label>
                 <div className="relative">
                   <Phone className="h-4 w-4 text-[#a89f92] absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input type="text" value={supportPhone} onChange={(e) => setSupportPhone(e.target.value)} placeholder="+92 300 1234567" className={`${inputCls} pl-9 pr-3`} />
+                  <PhoneInput value={supportPhone} onChange={(e) => setSupportPhone(e.target.value)} placeholder="+92 300 1234567" className={`${inputCls} pl-9 pr-3`} />
                 </div>
               </div>
               <div>
                 <label className="block text-xs font-semibold text-[#1f2421] mb-1.5">WhatsApp number</label>
                 <div className="relative">
                   <MessageSquare className="h-4 w-4 text-[#a89f92] absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input type="text" value={supportWhatsApp} onChange={(e) => setSupportWhatsApp(e.target.value)} placeholder="+92 300 1234567" className={`${inputCls} pl-9 pr-3`} />
+                  <PhoneInput value={supportWhatsApp} onChange={(e) => setSupportWhatsApp(e.target.value)} placeholder="+92 300 1234567" className={`${inputCls} pl-9 pr-3`} />
                 </div>
               </div>
               <div>
@@ -384,8 +385,7 @@ export default function SuperAdminSettingsPage() {
 
               <div className="max-w-xs">
                 <label className="block text-xs font-semibold text-[#1f2421] mb-1.5">Minimum password length</label>
-                <input
-                  type="number"
+                <NumberInput
                   min={6}
                   max={24}
                   value={minPasswordLength}

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { requiredPhone } from "./phone.js";
 import { OwnerStatus } from "@prisma/client";
 
 const ownerStatusEnum = z.enum([OwnerStatus.APPROVED, OwnerStatus.BLOCKED]);
@@ -6,7 +7,7 @@ const ownerStatusEnum = z.enum([OwnerStatus.APPROVED, OwnerStatus.BLOCKED]);
 export const createOwnerSchema = z.object({
   name: z.string().min(2, "Name is required").max(100),
   email: z.string().email("Invalid email").toLowerCase().trim(),
-  phone: z.string().min(7, "Phone is required").max(20),
+  phone: requiredPhone(),
   password: z
     .string()
     .min(8, "Password must be at least 8 characters")
@@ -18,7 +19,7 @@ export const createOwnerSchema = z.object({
 export const updateOwnerSchema = z.object({
   name: z.string().min(2).max(100).optional(),
   email: z.string().email().toLowerCase().trim().optional(),
-  phone: z.string().min(7).max(20).optional(),
+  phone: requiredPhone().optional(),
   status: ownerStatusEnum.optional(),
 });
 

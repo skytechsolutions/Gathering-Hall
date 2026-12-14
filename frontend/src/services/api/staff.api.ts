@@ -13,6 +13,14 @@ export interface StaffMember {
   updatedAt: string;
 }
 
+export interface DeletedStaff {
+  id: string;
+  name: string;
+  email: string;
+  phone: string | null;
+  deletedAt: string;
+}
+
 export const staffApi = {
   async list() {
     return api.get<{ staff: StaffMember[] }>("/staff");
@@ -52,5 +60,17 @@ export const staffApi = {
 
   async remove(id: string) {
     return api.delete<{ message: string }>(`/staff/${id}`);
+  },
+
+  async recycleBin() {
+    return api.get<{ staff: DeletedStaff[] }>("/staff/recycle-bin");
+  },
+
+  async restore(id: string) {
+    return api.post(`/staff/${id}/restore`);
+  },
+
+  async purge(id: string) {
+    return api.delete(`/staff/${id}/permanent`);
   },
 };

@@ -6,6 +6,7 @@ import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { customerApi, Customer, CustomerLedger } from "@/services/api/customer.api";
 import { DateRangeFilter, DateFilterValue } from "@/components/ui/date-range-filter";
+import { getKarachiToday, todayRange, isSingleDay, useKarachiMidnightReset } from "@/lib/karachiDate";
 import { computeAccountStatus, computeBookingFinancials } from "@/lib/financials";
 import { formatEventTypeLabel } from "@/lib/event-types";
 import { useAuth } from "@/context/auth-context";
@@ -24,9 +25,10 @@ import {
   CheckCircle2,
   Clock,
   RefreshCw,
-  Trash2,
   BadgePercent,
+  Eye,
 } from "lucide-react";
+import { ActionMenu } from "@/components/ui/action-menu";
 
 export default function OwnerCustomersPage() {
   const { user, brandSettings, hasPermission } = useAuth();
@@ -35,7 +37,7 @@ export default function OwnerCustomersPage() {
     STAFF_PERMISSIONS.MANAGE_PAYMENTS,
     STAFF_PERMISSIONS.VIEW_PAYMENT_HISTORY,
   ]);
-  const canDeleteCustomers = hasPermission(STAFF_PERMISSIONS.MANAGE_BOOKINGS);
+  const canRefreshList = hasPermission(STAFF_PERMISSIONS.MANAGE_BOOKINGS);
   const canPrintStatements = hasPermission([
     STAFF_PERMISSIONS.VIEW_PAYMENT_HISTORY,
     STAFF_PERMISSIONS.MANAGE_BOOKINGS,
@@ -43,7 +45,14 @@ export default function OwnerCustomersPage() {
   ]);
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
-  const [dateFilter, setDateFilter] = useState<DateFilterValue>({});
+  // Opens on the customers booked today; older ones are reached through the calendar
+  const [dateFilter, setDateFilter] = useState<DateFilterValue>(todayRange);
+
+  useKarachiMidnightReset((newToday, prevToday) => {
+    setDateFilter((current) =>
+      isSingleDay(current, prevToday) ? { startDate: newToday, endDate: newToday } : current
+    );
+  });
   const [page, setPage] = useState(1);
   const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null);
   const [printModalCustomerId, setPrintModalCustomerId] = useState<string | null>(null);
@@ -75,6 +84,7 @@ export default function OwnerCustomersPage() {
     queryClient.invalidateQueries({ queryKey: ["owner-overview"] });
     queryClient.invalidateQueries({ queryKey: ["owner-payments"] });
     queryClient.invalidateQueries({ queryKey: ["owner-hall-income-breakdown"] });
+    queryClient.invalidateQueries({ queryKey: ["owner-recycle-bin"] });
   };
 
   const refreshMutation = useMutation({
@@ -87,38 +97,20 @@ export default function OwnerCustomersPage() {
     },
   });
 
-  const deleteCustomerMutation = useMutation({
-    mutationFn: (id: string) => customerApi.delete(id),
-    onSuccess: () => {
-      invalidateAllCustomerRelated();
-      setSelectedCustomerId(null);
-      setPrintModalCustomerId(null);
-    },
-    onError: (err: any) => {
-      alert(err?.response?.data?.message || err?.message || "Failed to delete customer.");
-    },
-  });
-
-  const handleDeleteCustomer = (c: Customer) => {
-    if (
-      confirm(
-        `Are you sure you want to delete customer "${c.name}" (${c.phone})?\n\nThis will permanently remove this customer and any linked records.`
-      )
-    ) {
-      deleteCustomerMutation.mutate(c.id);
-    }
-  };
+  const rowActions = (c: Customer) => [
+    { label: "View Ledger", icon: Eye, onSelect: () => setSelectedCustomerId(c.id) },
+    ...(canPrintStatements
+      ? [{ label: "Print", icon: Printer, onSelect: () => setPrintModalCustomerId(c.id) }]
+      : []),
+  ];
 
   // Active ledger for details modal or print modal
   const activeDetailId = selectedCustomerId || printModalCustomerId;
   const { data: ledgerData, isLoading: ledgerLoading } = useQuery({
-    queryKey: ["customer-ledger", activeDetailId, dateFilter.startDate || null, dateFilter.endDate || null],
+    queryKey: ["customer-ledger", activeDetailId],
     queryFn: async () => {
       if (!activeDetailId) return null;
-      const res = await customerApi.getLedger(activeDetailId, {
-        startDate: dateFilter.startDate || undefined,
-        endDate: dateFilter.endDate || undefined,
-      });
+      const res = await customerApi.getLedger(activeDetailId);
       return res as CustomerLedger;
     },
     enabled: !!activeDetailId,
@@ -136,6 +128,10 @@ export default function OwnerCustomersPage() {
     data?.customers?.reduce((acc, c) => acc + (c.totalRefunded || 0), 0) || 0;
   const totalRemainingAgg =
     data?.customers?.reduce((acc, c) => acc + (c.totalRemaining || 0), 0) || 0;
+
+  const emptyText = isSingleDay(dateFilter, getKarachiToday())
+    ? "No customers added today. Pick a date in the calendar to see older records."
+    : "No customer accounts found matching your query.";
 
   const handleTriggerPrint = () => {
     window.print();
@@ -200,7 +196,7 @@ export default function OwnerCustomersPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-          {canDeleteCustomers && (
+          {canRefreshList && (
             <button
               type="button"
               onClick={() => refreshMutation.mutate()}
@@ -428,40 +424,15 @@ export default function OwnerCustomersPage() {
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-end gap-3 pt-1">
-                    <button
-                      onClick={() => setSelectedCustomerId(c.id)}
-                      className="rounded-md border border-[#d6cec3] bg-white hover:bg-[#ebe3d7] px-3 py-1 text-xs font-semibold text-[#1f2421] transition cursor-pointer"
-                    >
-                      Ledger
-                    </button>
-                    {canPrintStatements && (
-                      <button
-                        onClick={() => setPrintModalCustomerId(c.id)}
-                        className="text-xs text-[#1f2421] underline hover:text-[#1e382b] font-medium cursor-pointer"
-                      >
-                        Print
-                      </button>
-                    )}
-                    {canDeleteCustomers && (
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteCustomer(c)}
-                        disabled={deleteCustomerMutation.isPending}
-                        className="inline-flex items-center gap-1 rounded-md border border-rose-200 bg-rose-50 hover:bg-rose-100 px-2.5 py-1 text-xs font-semibold text-rose-700 transition cursor-pointer"
-                        title="Delete customer"
-                      >
-                        <Trash2 className="h-3 w-3" />
-                        <span>Delete</span>
-                      </button>
-                    )}
+                  <div className="flex items-center justify-end pt-1">
+                    <ActionMenu label={`Actions for ${c.name}`} items={rowActions(c)} />
                   </div>
                 </div>
               );
             })
           ) : (
             <div className="py-10 text-center text-xs text-[#7a6f60] font-medium">
-              No customer accounts found matching your query.
+              {emptyText}
             </div>
           )}
         </div>
@@ -578,32 +549,8 @@ export default function OwnerCustomersPage() {
 
                       {/* Actions */}
                       <td className="px-4 py-4 text-right whitespace-nowrap">
-                        <div className="flex items-center justify-end gap-2.5">
-                          <button
-                            onClick={() => setSelectedCustomerId(c.id)}
-                            className="rounded-md border border-[#d6cec3] bg-white hover:bg-[#ebe3d7] px-3 py-1 text-xs font-semibold text-[#1f2421] transition cursor-pointer"
-                          >
-                            Ledger
-                          </button>
-                          {canPrintStatements && (
-                            <button
-                              onClick={() => setPrintModalCustomerId(c.id)}
-                              className="text-xs text-[#1f2421] underline hover:text-[#1e382b] font-medium cursor-pointer"
-                            >
-                              Print
-                            </button>
-                          )}
-                          {canDeleteCustomers && (
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteCustomer(c)}
-                              disabled={deleteCustomerMutation.isPending}
-                              className="inline-flex items-center justify-center rounded-md border border-rose-200 bg-rose-50 hover:bg-rose-100 p-1.5 text-rose-700 transition cursor-pointer"
-                              title="Delete customer"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          )}
+                        <div className="flex items-center justify-end">
+                          <ActionMenu label={`Actions for ${c.name}`} items={rowActions(c)} />
                         </div>
                       </td>
                     </tr>
@@ -612,7 +559,7 @@ export default function OwnerCustomersPage() {
               ) : (
                 <tr>
                   <td colSpan={9} className="px-5 py-10 text-center text-xs text-[#7a6f60] font-medium">
-                    No customer accounts found matching your query.
+                    {emptyText}
                   </td>
                 </tr>
               )}

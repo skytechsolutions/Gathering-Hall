@@ -25,6 +25,8 @@ interface GlassSidebarProps {
   userEmail?: string | null;
   fallbackInitial?: string;
   onLogout: () => void;
+  /** Where the avatar and name at the bottom lead. */
+  profileHref: string;
   quickAction?: {
     label: string;
     onClick: () => void;
@@ -63,6 +65,7 @@ export function GlassSidebar({
   userEmail,
   fallbackInitial = "U",
   onLogout,
+  profileHref,
   quickAction,
 }: GlassSidebarProps) {
   const initial = userName ? userName.charAt(0).toUpperCase() : fallbackInitial;
@@ -209,7 +212,12 @@ export function GlassSidebar({
         <div className="relative z-10 border-t border-[#e5ded4] px-3.5 py-3.5 transition-all duration-300 shrink-0">
           {!collapsed ? (
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5 min-w-0 flex-1">
+              <Link
+                href={profileHref}
+                onClick={onCloseMobile}
+                title="My Profile"
+                className="flex items-center gap-2.5 min-w-0 flex-1 rounded-xl hover:bg-[#1e382b]/[0.06] transition"
+              >
                 <div className="h-10 w-10 shrink-0 rounded-full bg-gradient-to-br from-[#2d4a3b] to-[#1e382b] border border-white/40 text-white flex items-center justify-center font-bold text-sm shadow-[0_4px_12px_rgba(30,56,43,0.3)]">
                   {initial}
                 </div>
@@ -221,7 +229,7 @@ export function GlassSidebar({
                     {userEmail}
                   </p>
                 </div>
-              </div>
+              </Link>
               <div className="flex items-center pl-2 border-l border-[#e5ded4] shrink-0">
                 <button
                   onClick={onLogout}
@@ -233,17 +241,23 @@ export function GlassSidebar({
               </div>
             </div>
           ) : (
-            <div className="flex justify-center relative group">
-              <button
-                onClick={onLogout}
-                className="h-10 w-10 shrink-0 rounded-full bg-gradient-to-br from-[#2d4a3b] to-[#1e382b] hover:from-red-500 hover:to-rose-600 border border-white/40 text-white flex items-center justify-center font-bold text-sm transition cursor-pointer shadow-[0_4px_12px_rgba(30,56,43,0.3)]"
+            <div className="flex flex-col items-center gap-2">
+              <Link
+                href={profileHref}
+                title={`My Profile (${userName ?? ""})`}
+                className="h-10 w-10 shrink-0 rounded-full bg-gradient-to-br from-[#2d4a3b] to-[#1e382b] border border-white/40 text-white flex items-center justify-center font-bold text-sm shadow-[0_4px_12px_rgba(30,56,43,0.3)]"
               >
                 {initial}
+              </Link>
+              <button
+                type="button"
+                onClick={onLogout}
+                title="Sign Out"
+                aria-label="Sign Out"
+                className="rounded-xl p-2 text-[#7a6f60] hover:text-rose-700 hover:bg-rose-50 transition cursor-pointer"
+              >
+                <LogOut className="h-[18px] w-[18px]" />
               </button>
-              <div className="absolute left-full ml-3.5 top-1/2 -translate-y-1/2 px-3.5 py-1.5 rounded-xl bg-white text-slate-900 font-bold text-xs shadow-lg border border-slate-100 opacity-0 pointer-events-none group-hover:opacity-100 transition-all duration-200 scale-95 group-hover:scale-100 origin-left z-50 whitespace-nowrap flex items-center">
-                <span className="absolute -left-1 top-1/2 -translate-y-1/2 w-2 h-2 bg-white rotate-45 border-l border-b border-slate-200" />
-                <span>Sign Out ({userName})</span>
-              </div>
             </div>
           )}
         </div>
@@ -344,7 +358,12 @@ export function GlassSidebar({
           {/* Mobile Footer */}
           <div className="relative z-10 border-t border-[#e5ded4] px-4 py-3.5 mt-auto">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5 min-w-0 flex-1">
+              <Link
+                href={profileHref}
+                onClick={onCloseMobile}
+                title="My Profile"
+                className="flex items-center gap-2.5 min-w-0 flex-1 rounded-xl hover:bg-[#1e382b]/[0.06] transition"
+              >
                 <div className="h-10 w-10 shrink-0 rounded-full bg-gradient-to-br from-[#2d4a3b] to-[#1e382b] border border-white/40 text-white flex items-center justify-center font-bold text-sm shadow-[0_4px_12px_rgba(30,56,43,0.3)]">
                   {initial}
                 </div>
@@ -356,7 +375,7 @@ export function GlassSidebar({
                     {userEmail}
                   </p>
                 </div>
-              </div>
+              </Link>
               <div className="flex items-center pl-2 border-l border-[#e5ded4] shrink-0">
                 <button
                   onClick={() => {

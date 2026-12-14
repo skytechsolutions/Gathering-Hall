@@ -19,6 +19,9 @@ router.use(
 );
 
 router.get("/", (req, res, next) => staffController.list(req, res, next));
+router.get("/recycle-bin", (req, res, next) => staffController.recycleBin(req, res, next));
+router.post("/:id/restore", (req, res, next) => staffController.restore(req, res, next));
+router.delete("/:id/permanent", (req, res, next) => staffController.purge(req, res, next));
 router.post("/", validate(createStaffSchema), (req, res, next) =>
   staffController.create(req, res, next)
 );

@@ -109,6 +109,42 @@ export class StaffController {
       next(err);
     }
   }
+
+  async recycleBin(req: Request, res: Response, next: NextFunction) {
+    try {
+      apiSuccess(res, { staff: await staffService.listDeletedStaff(req.user!) });
+    } catch (err: unknown) {
+      next(err);
+    }
+  }
+
+  async restore(req: Request, res: Response, next: NextFunction) {
+    try {
+      await staffService.restoreStaff(req.user!, String(req.params.id));
+      apiSuccess(res, null, "Staff account restored");
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Failed to restore staff member";
+      if (msg.includes("not found")) {
+        apiError(res, msg, 404);
+        return;
+      }
+      next(err);
+    }
+  }
+
+  async purge(req: Request, res: Response, next: NextFunction) {
+    try {
+      await staffService.purgeStaff(req.user!, String(req.params.id));
+      apiSuccess(res, null, "Staff account permanently deleted");
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Failed to delete staff member";
+      if (msg.includes("not found")) {
+        apiError(res, msg, 404);
+        return;
+      }
+      next(err);
+    }
+  }
 }
 
 export const staffController = new StaffController();

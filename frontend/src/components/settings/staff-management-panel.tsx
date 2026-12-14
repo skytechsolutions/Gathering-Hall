@@ -1,5 +1,6 @@
 "use client";
 
+import { PhoneInput } from "@/components/ui/numeric-inputs";
 import React, { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { staffApi, StaffMember } from "@/services/api/staff.api";
@@ -884,8 +885,7 @@ export function StaffManagementPanel() {
                 <FieldLabel>Phone</FieldLabel>
                 <div className="relative">
                   <Phone className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[#a89f92]" />
-                  <input
-                    type="tel"
+                  <PhoneInput
                     value={createForm.phone}
                     onChange={(e) => setCreateForm({ ...createForm, phone: e.target.value })}
                     placeholder="0300-0000000 (optional)"
@@ -984,8 +984,7 @@ export function StaffManagementPanel() {
                   <FieldLabel>Phone</FieldLabel>
                   <div className="relative">
                     <Phone className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[#a89f92]" />
-                    <input
-                      type="tel"
+                    <PhoneInput
                       value={editForm.phone}
                       onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })}
                       placeholder="Optional"
@@ -1129,7 +1128,7 @@ export function StaffManagementPanel() {
             <div>
               <h3 className="text-base font-semibold text-[#1f2421]">Remove {deleteTarget.name}?</h3>
               <p className="mt-1 text-sm text-[#7a6f60]">
-                {deleteTarget.email} will lose access to the portal immediately. This cannot be undone.
+                {deleteTarget.email} will lose access to the portal immediately. The account moves to the Recycle Bin, where you can restore it.
               </p>
             </div>
             <div className="flex gap-2 pt-1">

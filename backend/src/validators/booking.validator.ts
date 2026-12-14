@@ -1,10 +1,11 @@
 import { z } from "zod";
+import { requiredPhone } from "./phone.js";
 import { ALL_EVENT_TYPES } from "../utils/eventTypes.js";
 
 export const createBookingSchema = z.object({
   hallId: z.string().uuid("Valid Hall ID required"),
   customerName: z.string().min(2, "Customer name is required"),
-  customerPhone: z.string().min(7, "Customer phone is required"),
+  customerPhone: requiredPhone(),
   customerEmail: z.string().email().optional().nullable().or(z.literal("")),
   customerAddress: z.string().optional().nullable(),
   eventDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Event date must be in YYYY-MM-DD format"),
@@ -25,7 +26,7 @@ export const updateBookingSchema = z.object({
   eventType: z.enum(ALL_EVENT_TYPES).optional(),
   totalAmount: z.coerce.number().positive("Total booking amount must be greater than zero").optional(),
   customerName: z.string().trim().min(2, "Customer name must be at least 2 characters").optional(),
-  customerPhone: z.string().trim().min(7, "Customer phone must be at least 7 characters").optional(),
+  customerPhone: requiredPhone().optional(),
   customerEmail: z.string().email("Invalid customer email").optional().nullable().or(z.literal("")),
   customerAddress: z.string().optional().nullable(),
   notes: z.string().optional().nullable(),

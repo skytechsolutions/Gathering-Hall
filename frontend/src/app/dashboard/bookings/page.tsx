@@ -1,5 +1,6 @@
 "use client";
 
+import { NumberInput, PhoneInput } from "@/components/ui/numeric-inputs";
 import { useState, useMemo, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -9,10 +10,10 @@ import { hallApi, ensureOwnerHall, HALL_QUERY_KEYS } from "@/services/api/hall.a
 import { notifyTrialExpired } from "@/lib/trial";
 import { Modal } from "@/components/ui/modal";
 import { DateRangeFilter, DateFilterValue } from "@/components/ui/date-range-filter";
-import { computeBookingFinancials } from "@/lib/financials";
+import { computeBookingFinancials, canCancelBooking, canDeleteBooking } from "@/lib/financials";
 import { BOOKING_EVENT_TYPES, formatEventTypeLabel } from "@/lib/event-types";
 import { downloadReceiptPdf } from "@/lib/receipt-pdf";
-import { getKarachiToday } from "@/lib/karachiDate";
+import { getKarachiToday, todayRange, isSingleDay, useKarachiMidnightReset } from "@/lib/karachiDate";
 import { useAuth, getSessionHoursLabel } from "@/context/auth-context";
 import { PermissionGuard } from "@/components/auth/permission-guard";
 import { STAFF_PERMISSIONS } from "@/lib/permissions";
@@ -56,7 +57,14 @@ export default function OwnerBookingsPage() {
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [eventDateFilter, setEventDateFilter] = useState<DateFilterValue>({});
-  const [createdDateFilter, setCreatedDateFilter] = useState<DateFilterValue>({});
+  // Opens on the records added today; older ones are reached through the calendar
+  const [createdDateFilter, setCreatedDateFilter] = useState<DateFilterValue>(todayRange);
+
+  useKarachiMidnightReset((newToday, prevToday) => {
+    setCreatedDateFilter((current) =>
+      isSingleDay(current, prevToday) ? { startDate: newToday, endDate: newToday } : current
+    );
+  });
   const [page, setPage] = useState(1);
 
   // Edit Booking States (Phase 3)
@@ -198,6 +206,15 @@ export default function OwnerBookingsPage() {
   });
 
 
+  // "View in Bookings" from the calendar passes ?search=, which must look through every date
+  useEffect(() => {
+    const linked = new URLSearchParams(window.location.search).get("search");
+    if (!linked) return;
+    setSearch(linked);
+    setDebouncedSearch(linked);
+    setCreatedDateFilter({});
+  }, []);
+
   // Close action menus when clicking outside, pressing Escape, or scrolling
   useEffect(() => {
     const closeMenu = () => {
@@ -260,6 +277,10 @@ export default function OwnerBookingsPage() {
   // Single hall identity
   const singleHall = hallsData?.[0] || null;
   const hallDisplayName = brandSettings.hallName || singleHall?.name || "Chamkani Hall";
+
+  const emptyText = isSingleDay(createdDateFilter, getKarachiToday())
+    ? "No bookings added today. Pick a date in the calendar to see older records."
+    : "No bookings found matching your search.";
 
   // Instant client-side search filter (complements debounced backend search)
   const displayedBookings = useMemo(() => {
@@ -672,7 +693,7 @@ export default function OwnerBookingsPage() {
     }
     if (
       confirm(
-        `Are you sure you want to delete reservation #${b.bookingNumber} for ${b.customerName}?\n\nIt will be moved to the Recycle Bin and removed from the Availability Calendar and reports.`
+        `Are you sure you want to delete reservation #${b.bookingNumber} for ${b.customerName}?\n\nIt will be moved to the Recycle Bin and removed from the Availability Calendar and reports, including any money recorded on it.`
       )
     ) {
       moveToRecycleBinMutation.mutate(b.id);
@@ -937,6 +958,12 @@ export default function OwnerBookingsPage() {
               value={eventDateFilter}
               onChange={(next) => {
                 setEventDateFilter(next);
+                // An event date search must not be narrowed to today's entries
+                setCreatedDateFilter((current) => {
+                  const today = getKarachiToday();
+                  if (next.startDate || next.endDate) return isSingleDay(current, today) ? {} : current;
+                  return current.startDate || current.endDate ? current : todayRange();
+                });
                 setPage(1);
               }}
               placeholder="Event Date"
@@ -1178,7 +1205,7 @@ export default function OwnerBookingsPage() {
                         </button>
                       )}
 
-                      {b.status !== "CANCELLED" && (
+                      {canCancelBooking(b) && (
                         <button
                           type="button"
                           onClick={() => handleOpenCancelModal(b)}
@@ -1190,13 +1217,15 @@ export default function OwnerBookingsPage() {
                         </button>
                       )}
 
-                      <button
-                        onClick={() => handleDeleteBooking(b)}
-                        className="inline-flex items-center justify-center p-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 transition cursor-pointer"
-                        title="Delete to Recycle Bin"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
+                      {canDeleteBooking(b) && (
+                        <button
+                          onClick={() => handleDeleteBooking(b)}
+                          className="inline-flex items-center justify-center p-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 transition cursor-pointer"
+                          title="Delete to Recycle Bin"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>
@@ -1204,7 +1233,7 @@ export default function OwnerBookingsPage() {
             })
           ) : (
             <div className="col-span-full py-10 text-center text-xs text-[#7a6f60] font-medium">
-              No bookings found matching your search.
+              {emptyText}
             </div>
           )}
         </div>
@@ -1433,7 +1462,7 @@ export default function OwnerBookingsPage() {
               ) : (
                 <tr>
                   <td colSpan={10} className="px-5 py-10 text-center text-xs text-[#7a6f60] font-medium">
-                    No bookings found matching your search.
+                    {emptyText}
                   </td>
                 </tr>
               )}
@@ -1571,7 +1600,7 @@ export default function OwnerBookingsPage() {
                 )}
 
                 {/* 4c. Cancel Booking */}
-                {b.status !== "CANCELLED" && (
+                {canCancelBooking(b) && (
                   <button
                     type="button"
                     onClick={() => {
@@ -1586,17 +1615,19 @@ export default function OwnerBookingsPage() {
                 )}
 
                 {/* 5. Delete Booking */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    close();
-                    handleDeleteBooking(b);
-                  }}
-                  className="w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 transition cursor-pointer border-t border-[#f0eae1] mt-1 pt-1.5"
-                >
-                  <Trash2 className="h-3.5 w-3.5 text-rose-500" />
-                  <span>Delete Booking</span>
-                </button>
+                {canDeleteBooking(b) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      close();
+                      handleDeleteBooking(b);
+                    }}
+                    className="w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 transition cursor-pointer border-t border-[#f0eae1] mt-1 pt-1.5"
+                  >
+                    <Trash2 className="h-3.5 w-3.5 text-rose-500" />
+                    <span>Delete Booking</span>
+                  </button>
+                )}
               </div>,
               document.body
             );
@@ -1703,8 +1734,7 @@ export default function OwnerBookingsPage() {
                   <span className="inline-flex items-center justify-center px-4 bg-[#1e382b] text-white font-bold text-xs tracking-wider">
                     PKR
                   </span>
-                  <input
-                    type="number"
+                  <NumberInput
                     required
                     min={1}
                     max={Number(receivePaymentBooking.remainingAmount || 0)}
@@ -2435,15 +2465,17 @@ export default function OwnerBookingsPage() {
                     <span className="hidden sm:inline">Edit</span>
                   </button>
                 )}
-                <button
-                  type="button"
-                  onClick={() => handleDeleteBooking(selectedBooking)}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-xs font-semibold text-rose-700 px-2.5 py-1.5 transition cursor-pointer"
-                  title="Move to Recycle Bin"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">Delete</span>
-                </button>
+                {canDeleteBooking(selectedBooking) && (
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteBooking(selectedBooking)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-xs font-semibold text-rose-700 px-2.5 py-1.5 transition cursor-pointer"
+                    title="Move to Recycle Bin"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">Delete</span>
+                  </button>
+                )}
                 <button
                   onClick={handlePrint}
                   className="rounded-lg p-2 text-[#7a6f60] hover:bg-[#ebe3d7] transition cursor-pointer"
@@ -2694,7 +2726,8 @@ export default function OwnerBookingsPage() {
             {/* Modal Actions (On-screen only) */}
             <div className="mt-6 flex items-center justify-between border-t border-[#e5ded4] pt-4 print:hidden">
               <div className="flex gap-2">
-                {(selectedBooking.status === "HOLD" || selectedBooking.status === "CONFIRMED") && (
+                {(selectedBooking.status === "HOLD" || selectedBooking.status === "CONFIRMED") &&
+                  canCancelBooking(selectedBooking) && (
                   <button
                     type="button"
                     onClick={() => {
@@ -2845,8 +2878,7 @@ export default function OwnerBookingsPage() {
               </div>
               <div>
                 <label className="block text-xs font-bold text-[#1f2421]">Customer Phone</label>
-                <input
-                  type="tel"
+                <PhoneInput
                   required
                   value={bookingForm.customerPhone}
                   onChange={(e) => setBookingForm({ ...bookingForm, customerPhone: e.target.value })}
@@ -2897,8 +2929,7 @@ export default function OwnerBookingsPage() {
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-bold text-[#1f2421]">Total Rent (PKR)</label>
-                <input
-                  type="number"
+                <NumberInput
                   required
                   placeholder="0"
                   value={bookingForm.totalAmount === 0 || bookingForm.totalAmount === "" ? "" : bookingForm.totalAmount}
@@ -2908,8 +2939,7 @@ export default function OwnerBookingsPage() {
               </div>
               <div>
                 <label className="block text-xs font-bold text-[#1f2421]">Advance Paid (PKR)</label>
-                <input
-                  type="number"
+                <NumberInput
                   placeholder="0"
                   value={bookingForm.advanceAmount === 0 || bookingForm.advanceAmount === "" ? "" : bookingForm.advanceAmount}
                   onChange={(e) => setBookingForm({ ...bookingForm, advanceAmount: e.target.value === "" ? "" : Number(e.target.value) })}
@@ -3040,8 +3070,7 @@ export default function OwnerBookingsPage() {
                   <span className="inline-flex items-center justify-center px-4 bg-amber-700 text-white font-bold text-xs tracking-wider">
                     PKR
                   </span>
-                  <input
-                    type="number"
+                  <NumberInput
                     required
                     min={1}
                     max={Number(waiveBooking.remainingAmount || 0)}
@@ -3295,8 +3324,7 @@ export default function OwnerBookingsPage() {
                       <label className="block text-xs font-bold text-[#1f2421] mb-1">
                         Phone Number <span className="text-rose-600">*</span>
                       </label>
-                      <input
-                        type="tel"
+                      <PhoneInput
                         required
                         value={editForm.customerPhone}
                         onChange={(e) =>
@@ -3338,8 +3366,7 @@ export default function OwnerBookingsPage() {
                     <label className="text-xs font-bold text-[#1e382b]">
                       Total Booking Amount (PKR) <span className="text-rose-600">*</span>
                     </label>
-                    <input
-                      type="number"
+                    <NumberInput
                       required
                       min={paidAmount + waivedAmount}
                       value={editForm.totalAmount}
@@ -3630,8 +3657,7 @@ export default function OwnerBookingsPage() {
                           <label className="block text-[11px] font-bold text-[#1f2421] mb-1">
                             Refund Amount (PKR)
                           </label>
-                          <input
-                            type="number"
+                          <NumberInput
                             min={1}
                             max={refundableAmt}
                             required
@@ -3927,8 +3953,7 @@ export default function OwnerBookingsPage() {
                       <label className="block text-[11px] font-bold text-[#1f2421] mb-1">
                         Refund Amount (PKR) *
                       </label>
-                      <input
-                        type="number"
+                      <NumberInput
                         required
                         min={1}
                         max={fin.refundableBalance}

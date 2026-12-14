@@ -1,5 +1,6 @@
 "use client";
 
+import { NumberInput, PhoneInput } from "@/components/ui/numeric-inputs";
 import { useState, useMemo, useEffect, useRef } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -1591,7 +1592,7 @@ export default function AvailabilityCalendarPage() {
                 }`}
               >
                 <SunMedium className="h-4 w-4" />
-                <span>☀️ Day Session ({getSessionHoursLabel("DAY", sessionSettings)})</span>
+                <span>Day Session ({getSessionHoursLabel("DAY", sessionSettings)})</span>
               </button>
 
               <button
@@ -1604,7 +1605,7 @@ export default function AvailabilityCalendarPage() {
                 }`}
               >
                 <Moon className="h-4 w-4" />
-                <span>🌙 Night Session ({getSessionHoursLabel("NIGHT", sessionSettings)})</span>
+                <span>Night Session ({getSessionHoursLabel("NIGHT", sessionSettings)})</span>
               </button>
             </div>
           </div>
@@ -1623,8 +1624,7 @@ export default function AvailabilityCalendarPage() {
             </div>
             <div>
               <label className="block text-xs font-bold text-slate-700">Phone Number</label>
-              <input
-                type="tel"
+              <PhoneInput
                 required
                 value={bookingForm.customerPhone}
                 onChange={(e) => setBookingForm({ ...bookingForm, customerPhone: e.target.value })}
@@ -1675,8 +1675,7 @@ export default function AvailabilityCalendarPage() {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div>
               <label className="block text-xs font-bold text-slate-700">Total Rent (PKR)</label>
-              <input
-                type="number"
+              <NumberInput
                 required
                 value={bookingForm.totalAmount}
                 onChange={(e) => setBookingForm({ ...bookingForm, totalAmount: Number(e.target.value) })}
@@ -1685,8 +1684,7 @@ export default function AvailabilityCalendarPage() {
             </div>
             <div>
               <label className="block text-xs font-bold text-slate-700">Advance Paid (PKR)</label>
-              <input
-                type="number"
+              <NumberInput
                 placeholder="0"
                 value={bookingForm.advanceAmount === 0 || bookingForm.advanceAmount === "" ? "" : bookingForm.advanceAmount}
                 onChange={(e) => setBookingForm({ ...bookingForm, advanceAmount: e.target.value === "" ? "" : Number(e.target.value) })}

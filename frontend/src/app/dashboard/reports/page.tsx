@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 
 export default function OwnerReportsPage() {
-  const { hasPermission } = useAuth();
+  const { hasPermission, brandSettings } = useAuth();
   const canViewReports = hasPermission(STAFF_PERMISSIONS.VIEW_REPORTS);
   const [dateFilter, setDateFilter] = useState<DateFilterValue>({});
   const hasDateFilter = Boolean(dateFilter.startDate || dateFilter.endDate);
@@ -127,7 +127,8 @@ export default function OwnerReportsPage() {
             Income & Financial Reports
           </h1>
           <p className="text-xs text-[#7a6f60] font-normal mt-0.5">
-            Hall revenue breakdown, collection ledger, and pending balances for your venue
+            <span className="print:hidden">Hall revenue breakdown, collection ledger, and pending balances for your venue</span>
+            <span className="hidden print:inline">{brandSettings.hallName} · Monthly and yearly income</span>
           </p>
         </div>
 
@@ -158,7 +159,7 @@ export default function OwnerReportsPage() {
       {/* ============================================================== */}
       {/* 2. UNIFIED 6-METRIC FINANCIAL SUMMARY CARD                     */}
       {/* ============================================================== */}
-      <div className="rounded-2xl border border-[#e5ded4] bg-[#faf7f2] p-5 sm:p-6 lg:px-2 lg:py-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 divide-y sm:divide-y-0 lg:divide-x divide-[#e5ded4] gap-4 lg:gap-0 shadow-2xs">
+      <div className="print:hidden rounded-2xl border border-[#e5ded4] bg-[#faf7f2] p-5 sm:p-6 lg:px-2 lg:py-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 divide-y sm:divide-y-0 lg:divide-x divide-[#e5ded4] gap-4 lg:gap-0 shadow-2xs">
         <div className="min-w-0 lg:px-3 lg:pt-0">
           <span className="text-[10px] font-bold uppercase tracking-wider lg:tracking-normal lg:block lg:leading-tight lg:min-h-[2.5em] 2xl:min-h-0 text-[#7a6f60]">
             GROSS BOOKING AMOUNT
@@ -235,7 +236,7 @@ export default function OwnerReportsPage() {
       {/* ============================================================== */}
       {/* 3. MONTHLY CHART CARD (Actual Received Payments Only)          */}
       {/* ============================================================== */}
-      <div className="rounded-2xl border border-[#e5ded4] bg-[#faf7f2] p-5 sm:p-6 shadow-2xs">
+      <div className="print:hidden rounded-2xl border border-[#e5ded4] bg-[#faf7f2] p-5 sm:p-6 shadow-2xs">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
           <div>
             <h2 className="font-serif text-lg sm:text-xl text-[#1f2421] font-normal">Income by month</h2>
@@ -254,7 +255,7 @@ export default function OwnerReportsPage() {
       {/* ============================================================== */}
       {/* 3b. MONTHLY & YEARLY PAYMENT-DATE INCOME TABLES                */}
       {/* ============================================================== */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 print:block print:space-y-4">
         <div className="rounded-2xl border border-[#e5ded4] bg-[#faf7f2] overflow-hidden shadow-2xs">
           <div className="border-b border-[#e5ded4] p-4">
             <h3 className="font-serif text-base text-[#1f2421] font-normal">Monthly Payment Date Report</h3>
@@ -349,7 +350,7 @@ export default function OwnerReportsPage() {
       {/* ============================================================== */}
       {/* 4. HALL-BY-HALL BREAKDOWN TABLE                                */}
       {/* ============================================================== */}
-      <div className="rounded-2xl border border-[#e5ded4] bg-[#faf7f2] overflow-hidden shadow-2xs">
+      <div className="print:hidden rounded-2xl border border-[#e5ded4] bg-[#faf7f2] overflow-hidden shadow-2xs">
         <div className="border-b border-[#e5ded4] p-5">
           <h3 className="font-serif text-lg text-[#1f2421] font-normal">Venue Revenue Breakdown</h3>
           <p className="text-xs text-[#7a6f60] font-normal mt-0.5">Gross bookings, actual collections, waivers, refunds, net income, and pending dues</p>

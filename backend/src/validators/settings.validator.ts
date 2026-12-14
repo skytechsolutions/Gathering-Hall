@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { phoneText } from "./phone.js";
 
 export const updateCommissionSchema = z.object({
   rate: z.coerce
@@ -9,7 +10,7 @@ export const updateCommissionSchema = z.object({
 
 export const updateSystemSettingsSchema = z.object({
   platformName: z.string().trim().min(1, "Platform name is required").max(150).optional(),
-  supportPhone: z.string().trim().max(50).optional().default(""),
+  supportPhone: phoneText(50).optional().default(""),
   supportWhatsApp: z.string().trim().max(50).optional().default(""),
   supportEmail: z
     .union([z.string().trim().email("Please enter a valid support email"), z.literal("")])

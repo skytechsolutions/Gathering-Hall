@@ -12,6 +12,7 @@ import { TrialBadge } from "@/components/plans/trial-badge";
 import { TrialExpiredAlert } from "@/components/plans/trial-expired-alert";
 import { STAFF_PERMISSIONS, StaffPermission } from "@/lib/permissions";
 import { GlassSidebar } from "@/components/layout/glass-sidebar";
+import { UserMenu } from "@/components/layout/user-menu";
 import {
   LayoutDashboard,
   Building2,
@@ -231,6 +232,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         userEmail={user.email}
         fallbackInitial="O"
         onLogout={() => logout()}
+        profileHref="/dashboard/profile"
       />
 
       {/* ============================================================== */}
@@ -265,18 +267,14 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             {/* Functional Real-Time Notification Bell Dropdown */}
             <NotificationBell role={user.role === "STAFF" ? "STAFF" : "HALL_OWNER"} />
 
-            {/* User Profile Avatar */}
-            <div className="flex items-center gap-2 pl-2 border-l border-[#e5ded4] shrink-0">
-              <div className="flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-full bg-gradient-to-tr from-[#1e382b] to-[#2d4a3b] text-white font-extrabold text-xs ring-2 ring-[#1e382b]/20 shrink-0">
-                {user.name ? user.name.charAt(0).toUpperCase() : "O"}
-              </div>
-              <div className="hidden md:block">
-                <p className="text-xs font-bold text-[#1f2421] leading-tight">{user.name}</p>
-                <p className="text-[10px] text-[#6c726d] font-medium leading-tight">
-                  {user.role === "STAFF" ? "Staff Member" : "Hall Owner"}
-                </p>
-              </div>
-            </div>
+            <UserMenu
+              name={user.name}
+              email={user.email}
+              roleLabel={user.role === "STAFF" ? "Staff Member" : "Hall Owner"}
+              profileHref="/dashboard/profile"
+              onLogout={() => logout()}
+              showHelp
+            />
           </div>
         </header>
 

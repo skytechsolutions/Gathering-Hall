@@ -5,6 +5,7 @@ import { computeAccountStatus, computeBookingFinancials } from "../utils/financi
 import { getEffectiveOwnerId, isOwnerOrStaff } from "../utils/permissions.js";
 import { getEventTypeLabelsByBookingIds } from "../utils/eventTypes.js";
 import { refundService } from "./refund.service.js";
+import { karachiStartOfDay, karachiEndOfDay } from "../utils/karachiDate.js";
 
 export class CustomerService {
   async getAllCustomers(
@@ -15,17 +16,18 @@ export class CustomerService {
     const limit = Math.min(Math.max(params.limit || 20, 1), 100);
     const skip = (page - 1) * limit;
 
-    const bookingDateFilter: any = { isDeleted: false };
+    const bookingDateFilter: Prisma.BookingWhereInput = { isDeleted: false };
+    const addedFilter: Prisma.BookingWhereInput = { isDeleted: false };
     if (params.startDate || params.endDate) {
-      bookingDateFilter.eventDate = {
-        ...(params.startDate ? { gte: params.startDate } : {}),
-        ...(params.endDate ? { lte: params.endDate } : {}),
+      addedFilter.createdAt = {
+        ...(params.startDate ? { gte: karachiStartOfDay(params.startDate) } : {}),
+        ...(params.endDate ? { lte: karachiEndOfDay(params.endDate) } : {}),
       };
     }
 
     const where: Prisma.CustomerWhereInput = {
       bookings: {
-        some: bookingDateFilter,
+        some: addedFilter,
       },
     };
 
@@ -335,32 +337,6 @@ export class CustomerService {
     return customer.bookings;
   }
 
-  async deleteCustomer(id: string, user: AuthPayload) {
-    const customer = await prisma.customer.findUnique({ where: { id } });
-    if (!customer) {
-      throw new Error("Customer not found.");
-    }
-    if (isOwnerOrStaff(user) && customer.ownerId !== getEffectiveOwnerId(user)) {
-      throw new Error("Access denied: You cannot delete another owner's customer.");
-    }
-
-    await prisma.$transaction(async (tx) => {
-      const bookings = await tx.booking.findMany({
-        where: { customerId: id },
-        select: { id: true },
-      });
-      const bIds = bookings.map((b) => b.id);
-      if (bIds.length > 0) {
-        await tx.payment.deleteMany({ where: { bookingId: { in: bIds } } });
-        await tx.bookingHistory.deleteMany({ where: { bookingId: { in: bIds } } });
-        await tx.booking.deleteMany({ where: { id: { in: bIds } } });
-      }
-      await tx.customer.delete({ where: { id } });
-    });
-
-    return { message: "Customer and related records deleted successfully." };
-  }
-
   async cleanupInactiveCustomers(user: AuthPayload) {
     const where: Prisma.CustomerWhereInput = {};
     if (isOwnerOrStaff(user)) {
@@ -368,13 +344,11 @@ export class CustomerService {
     }
     const customers = await prisma.customer.findMany({
       where,
-      include: {
-        bookings: { where: { isDeleted: false } },
-      },
+      // Bookings in the Recycle Bin still count: their customer must survive until they are gone
+      include: { bookings: { select: { id: true } } },
     });
     const orphanIds = customers.filter((c) => c.bookings.length === 0).map((c) => c.id);
     if (orphanIds.length > 0) {
-      await prisma.booking.deleteMany({ where: { customerId: { in: orphanIds } } });
       await prisma.customer.deleteMany({ where: { id: { in: orphanIds } } });
     }
     return { count: orphanIds.length };

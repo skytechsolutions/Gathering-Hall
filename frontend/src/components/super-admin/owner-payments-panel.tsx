@@ -1,5 +1,6 @@
 "use client";
 
+import { NumberInput } from "@/components/ui/numeric-inputs";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
@@ -161,11 +162,8 @@ export function OwnerPaymentsPanel() {
                 <label className="block text-xs font-semibold text-[#1f2421] mb-1.5">Amount paid (PKR)</label>
                 <div className="relative">
                   <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-[#a89f92]">PKR</span>
-                  <input
-                    type="number"
-                    inputMode="decimal"
+                  <NumberInput decimal
                     min="1"
-                    step="any"
                     required
                     value={amount}
                     onChange={(e) => setAmount(e.target.value)}

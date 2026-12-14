@@ -1,5 +1,6 @@
 "use client";
 
+import { PhoneInput } from "@/components/ui/numeric-inputs";
 import { useState, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { ownerApi, Owner } from "@/services/api/owner.api";
@@ -669,8 +670,7 @@ export default function SuperAdminOwnersPage() {
 
           <div>
             <label className="block text-xs font-bold text-[#1f2421]">Phone Number (Support & WhatsApp)</label>
-            <input
-              type="tel"
+            <PhoneInput
               required
               value={createForm.phone}
               onChange={(e) => setCreateForm({ ...createForm, phone: e.target.value })}
@@ -750,8 +750,7 @@ export default function SuperAdminOwnersPage() {
 
           <div>
             <label className="block text-xs font-bold text-[#1f2421]">Phone Number</label>
-            <input
-              type="tel"
+            <PhoneInput
               value={editForm.phone}
               onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })}
               className="mt-1 w-full rounded-lg border border-[#d6cec3] bg-white px-3.5 py-2 text-xs text-[#1f2421] focus:border-[#1e382b] focus:outline-none"

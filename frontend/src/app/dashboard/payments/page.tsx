@@ -1,5 +1,6 @@
 "use client";
 
+import { NumberInput } from "@/components/ui/numeric-inputs";
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { paymentApi, Payment, WaiverRecord, RefundRecord } from "@/services/api/payment.api";
@@ -7,6 +8,7 @@ import { bookingApi } from "@/services/api/booking.api";
 import { notifyTrialExpired } from "@/lib/trial";
 import { Modal } from "@/components/ui/modal";
 import { DateRangeFilter, DateFilterValue } from "@/components/ui/date-range-filter";
+import { getKarachiToday, todayRange, isSingleDay, useKarachiMidnightReset } from "@/lib/karachiDate";
 import { useAuth } from "@/context/auth-context";
 import { PermissionGuard } from "@/components/auth/permission-guard";
 import { STAFF_PERMISSIONS } from "@/lib/permissions";
@@ -41,7 +43,17 @@ export default function OwnerPaymentsPage() {
   const canViewReceipts = hasPermission(STAFF_PERMISSIONS.VIEW_PAYMENT_HISTORY);
   const queryClient = useQueryClient();
   const [page, setPage] = useState(1);
-  const [dateFilter, setDateFilter] = useState<DateFilterValue>({});
+  // Opens on today's payments; older ones are reached through the calendar
+  const [dateFilter, setDateFilter] = useState<DateFilterValue>(todayRange);
+
+  useKarachiMidnightReset((newToday, prevToday) => {
+    setDateFilter((current) =>
+      isSingleDay(current, prevToday) ? { startDate: newToday, endDate: newToday } : current
+    );
+  });
+  const emptyText = isSingleDay(dateFilter, getKarachiToday())
+    ? "No payments added today. Pick a date in the calendar to see older records."
+    : "No payment records recorded yet.";
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [selectedPayment, setSelectedPayment] = useState<Payment | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
@@ -353,7 +365,7 @@ export default function OwnerPaymentsPage() {
             })
           ) : (
             <div className="py-10 text-center text-xs text-[#7a6f60] font-medium">
-              No payment records recorded yet.
+              {emptyText}
             </div>
           )}
         </div>
@@ -422,15 +434,6 @@ export default function OwnerPaymentsPage() {
                             >
                               Receipt
                             </button>
-                            <button
-                              onClick={() => {
-                                setSelectedPayment(p);
-                                setTimeout(() => window.print(), 200);
-                              }}
-                              className="text-xs text-[#1f2421] underline hover:text-[#1e382b] font-medium cursor-pointer"
-                            >
-                              Print
-                            </button>
                           </div>
                         ) : (
                           <span className="text-[11px] text-[#7a6f60]">—</span>
@@ -442,7 +445,7 @@ export default function OwnerPaymentsPage() {
               ) : (
                 <tr>
                   <td colSpan={8} className="px-5 py-10 text-center text-xs text-[#7a6f60] font-medium">
-                    No payment records recorded yet.
+                    {emptyText}
                   </td>
                 </tr>
               )}
@@ -794,8 +797,7 @@ export default function OwnerPaymentsPage() {
 
             <div>
               <label className="block text-xs font-bold text-[#1f2421]">Amount Paid (PKR)</label>
-              <input
-                type="number"
+              <NumberInput
                 required
                 min={1}
                 placeholder="0"

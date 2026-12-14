@@ -24,9 +24,6 @@ router.delete(
   requirePermission(STAFF_PERMISSIONS.MANAGE_BOOKINGS),
   (req, res, next) => customerController.cleanupInactive(req, res, next)
 );
-router.delete("/:id", requirePermission(STAFF_PERMISSIONS.MANAGE_BOOKINGS), (req, res, next) =>
-  customerController.delete(req, res, next)
-);
 router.get("/:id", requirePermission(readCustomerPerms), (req, res, next) =>
   customerController.getById(req, res, next)
 );

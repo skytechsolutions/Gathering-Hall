@@ -77,20 +77,6 @@ export class CustomerController {
     }
   }
 
-  async delete(req: Request, res: Response, next: NextFunction): Promise<void> {
-    try {
-      if (!req.user) {
-        apiError(res, "Authentication required", 401);
-        return;
-      }
-      const id = req.params.id as string;
-      const result = await customerService.deleteCustomer(id, req.user);
-      apiSuccess(res, result, "Customer deleted successfully.");
-    } catch (err: unknown) {
-      next(err);
-    }
-  }
-
   async cleanupInactive(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       if (!req.user) {

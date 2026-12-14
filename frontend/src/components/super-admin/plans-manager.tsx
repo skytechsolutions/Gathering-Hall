@@ -1,5 +1,6 @@
 "use client";
 
+import { NumberInput, PhoneInput } from "@/components/ui/numeric-inputs";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -371,11 +372,8 @@ export function PlansManager() {
             </div>
             <div>
               <label className="block text-xs font-semibold text-[#1f2421] mb-1.5">Price (PKR)</label>
-              <input
-                type="number"
-                inputMode="decimal"
+              <NumberInput decimal
                 min="0"
-                step="any"
                 required={!form.isCustomPrice}
                 disabled={form.isCustomPrice}
                 value={form.isCustomPrice ? "" : form.price}
@@ -386,8 +384,7 @@ export function PlansManager() {
             </div>
             <div className="sm:col-span-2">
               <label className="block text-xs font-semibold text-[#1f2421] mb-1.5">WhatsApp number for this plan</label>
-              <input
-                type="tel"
+              <PhoneInput
                 value={form.whatsappNumber}
                 onChange={(e) => setForm({ ...form, whatsappNumber: e.target.value })}
                 placeholder="+92 300 1234567"
@@ -431,8 +428,7 @@ export function PlansManager() {
             </div>
             <div>
               <label className="block text-xs font-semibold text-[#1f2421] mb-1.5">Display order</label>
-              <input
-                type="number"
+              <NumberInput
                 min="0"
                 max="999"
                 value={form.sortOrder}

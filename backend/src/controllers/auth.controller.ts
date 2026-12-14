@@ -37,7 +37,7 @@ export class AuthController {
 
       apiSuccess(
         res,
-        { user: result.user, token: result.accessToken },
+        { user: result.user, token: result.accessToken, refreshToken: result.refreshToken },
         "Logged in successfully"
       );
     } catch (err: unknown) {
@@ -52,7 +52,9 @@ export class AuthController {
 
   async refresh(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const refreshToken = req.cookies?.refresh_token || req.body?.refreshToken;
+      // The body wins: browsers that block cross-site cookies (frontend and API on different
+      // domains) can only send it this way, and a cookie left behind may already be used up.
+      const refreshToken = req.body?.refreshToken || req.cookies?.refresh_token;
       if (!refreshToken) {
         apiError(res, "Refresh token required", 401);
         return;
@@ -61,9 +63,14 @@ export class AuthController {
       const result = await authService.refreshToken(refreshToken);
       setAuthCookies(res, result.accessToken, result.refreshToken);
 
-      apiSuccess(res, { token: result.accessToken }, "Session refreshed");
+      apiSuccess(res, { token: result.accessToken, refreshToken: result.refreshToken }, "Session refreshed");
     } catch (err: unknown) {
-      // Any refresh failure (expired, revoked, blocked owner) means: log in again.
+      // A database hiccup is not a reason to sign the user out.
+      if (err instanceof Error && err.constructor.name.startsWith("PrismaClient")) {
+        next(err);
+        return;
+      }
+      // Any other refresh failure (expired, revoked, blocked owner) means: log in again.
       apiError(res, err instanceof Error ? err.message : "Session expired", 401);
     }
   }
@@ -84,11 +91,9 @@ export class AuthController {
 
   async logout(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const userId = req.user?.userId;
-      const refreshToken = req.cookies?.refresh_token;
-
-      if (userId) {
-        await authService.logout(userId, refreshToken);
+      const refreshToken = req.body?.refreshToken || req.cookies?.refresh_token;
+      if (refreshToken) {
+        await authService.revokeSession(refreshToken);
       }
 
       clearAuthCookies(res);

@@ -7,6 +7,7 @@ import { useAuth } from "@/context/auth-context";
 import { useScrollLock } from "@/hooks/use-scroll-lock";
 import { NotificationBell } from "@/components/notifications/notification-bell";
 import { GlassSidebar } from "@/components/layout/glass-sidebar";
+import { UserMenu } from "@/components/layout/user-menu";
 import {
   LayoutDashboard,
   Users,
@@ -89,6 +90,7 @@ export default function SuperAdminLayout({ children }: { children: React.ReactNo
         userEmail={user.email}
         fallbackInitial="A"
         onLogout={() => logout()}
+        profileHref="/super-admin/settings"
         quickAction={{
           label: "Add Hall Owner",
           onClick: () => router.push("/super-admin/owners?action=new"),
@@ -126,16 +128,13 @@ export default function SuperAdminLayout({ children }: { children: React.ReactNo
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             <NotificationBell role="SUPER_ADMIN" />
 
-            {/* User Profile Avatar */}
-            <div className="flex items-center gap-2 pl-2 border-l border-[#e5ded4] shrink-0">
-              <div className="flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-full bg-gradient-to-tr from-[#1e382b] to-[#2d4a3b] text-white font-extrabold text-xs ring-2 ring-[#1e382b]/20 shrink-0">
-                {user.name ? user.name.charAt(0).toUpperCase() : "A"}
-              </div>
-              <div className="hidden md:block">
-                <p className="text-xs font-bold text-[#1f2421] leading-tight">{user.name}</p>
-                <p className="text-[10px] text-[#6c726d] font-medium leading-tight">Super Admin</p>
-              </div>
-            </div>
+            <UserMenu
+              name={user.name}
+              email={user.email}
+              roleLabel={"Super Admin"}
+              profileHref="/super-admin/settings"
+              onLogout={() => logout()}
+            />
           </div>
         </header>
 

@@ -1,11 +1,13 @@
 "use client";
 
+import { NumberInput, PhoneInput } from "@/components/ui/numeric-inputs";
 import { useState, useRef, useEffect } from "react";
 import { useSearchParams } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { bookingApi, Booking } from "@/services/api/booking.api";
 import { hallApi, Hall } from "@/services/api/hall.api";
 import { useAuth } from "@/context/auth-context";
+import { DeletedStaffList } from "@/components/settings/deleted-staff-list";
 import { StaffManagementPanel } from "@/components/settings/staff-management-panel";
 import { PermissionGuard } from "@/components/auth/permission-guard";
 import { STAFF_PERMISSIONS } from "@/lib/permissions";
@@ -55,7 +57,7 @@ export default function OwnerSettingsPage() {
       return canManageHallSettings;
     }
     if (tab === "staff") return canManageStaff;
-    if (tab === "recycle-bin") return canManageBookings;
+    if (tab === "recycle-bin") return canManageBookings || canManageStaff;
     return false;
   };
 
@@ -432,7 +434,7 @@ export default function OwnerSettingsPage() {
               },
               {
                 heading: "Data",
-                show: canManageBookings,
+                show: canManageBookings || canManageStaff,
                 items: [{ id: "recycle-bin" as SettingsTab, label: "Recycle Bin", icon: Trash2 }],
               },
             ]
@@ -556,8 +558,7 @@ export default function OwnerSettingsPage() {
                   </div>
                   <div>
                     <label className="block text-xs font-bold text-[#1f2421]">Guest Capacity</label>
-                    <input
-                      type="number"
+                    <NumberInput
                       value={capacity}
                       onChange={(e) => setCapacity(e.target.value === "" ? "" : Number(e.target.value))}
                       placeholder="e.g. 500"
@@ -717,8 +718,7 @@ export default function OwnerSettingsPage() {
                 <label className="block text-xs font-bold text-[#1f2421]">Contact Phone</label>
                 <div className="relative mt-1">
                   <Phone className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#7a7368]" />
-                  <input
-                    type="text"
+                  <PhoneInput
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
                     placeholder="e.g. 0300-1234567"
@@ -781,7 +781,7 @@ export default function OwnerSettingsPage() {
             <div className="rounded-xl border border-amber-200/80 bg-amber-50/40 p-4 space-y-3">
               <div className="flex items-center gap-2 text-amber-900 font-semibold text-xs">
                 <Sun className="h-4 w-4 text-amber-600" />
-                <span>☀️ Day Session Default Hours</span>
+                <span>Day Session Default Hours</span>
               </div>
               <div className="grid grid-cols-2 gap-3 text-xs">
                 <div>
@@ -810,7 +810,7 @@ export default function OwnerSettingsPage() {
             <div className="rounded-xl border border-[#d6cec3] bg-[#ebe3d7]/30 p-4 space-y-3">
               <div className="flex items-center gap-2 text-[#1f2421] font-semibold text-xs">
                 <Moon className="h-4 w-4 text-[#1e382b]" />
-                <span>🌙 Night Session Default Hours</span>
+                <span>Night Session Default Hours</span>
               </div>
               <div className="grid grid-cols-2 gap-3 text-xs">
                 <div>
@@ -979,8 +979,10 @@ export default function OwnerSettingsPage() {
       {/* ============================================================== */}
       {/* 8. TAB CONTENT: RECYCLE BIN                                    */}
       {/* ============================================================== */}
-      {activeTab === "recycle-bin" && canManageBookings && (
+      {activeTab === "recycle-bin" && (canManageBookings || canManageStaff) && (
         <div className="space-y-6">
+          {canManageStaff && <DeletedStaffList />}
+          {canManageBookings && (
           <div className="rounded-2xl border border-[#e5ded4] bg-[#faf7f2] p-6 sm:p-7 space-y-6 shadow-2xs">
             {/* Header Banner */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[#e5ded4]">
@@ -1025,14 +1027,14 @@ export default function OwnerSettingsPage() {
                   <table className="w-full text-left text-xs text-[#1f2421]">
                     <thead className="bg-[#faf7f2] text-[11px] font-bold uppercase tracking-wider text-[#7a6f60] border-b border-[#e5ded4]">
                       <tr>
-                        <th className="px-4 py-3">Booking #</th>
-                        <th className="px-4 py-3">Customer</th>
-                        <th className="px-4 py-3">Hall</th>
-                        <th className="px-4 py-3">Event Date</th>
-                        <th className="px-4 py-3">Session</th>
-                        <th className="px-4 py-3">Total Amount</th>
-                        <th className="px-4 py-3">Deleted Date</th>
-                        <th className="px-4 py-3 text-right">Actions</th>
+                        <th className="px-2.5 py-3">Booking #</th>
+                        <th className="px-2.5 py-3">Customer</th>
+                        <th className="px-2.5 py-3">Hall</th>
+                        <th className="px-2.5 py-3">Event Date</th>
+                        <th className="px-2.5 py-3">Session</th>
+                        <th className="px-2.5 py-3">Total Amount</th>
+                        <th className="px-2.5 py-3">Deleted Date</th>
+                        <th className="px-2.5 py-3 text-right">Actions</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#e5ded4]">
@@ -1050,29 +1052,29 @@ export default function OwnerSettingsPage() {
 
                         return (
                           <tr key={b.id} className="hover:bg-[#faf7f2] transition">
-                            <td className="px-4 py-3.5 font-mono font-bold text-[#1f2421]">
+                            <td className="px-2.5 py-3.5 font-mono font-bold text-[#1f2421]">
                               {b.bookingNumber}
                             </td>
-                            <td className="px-4 py-3.5">
+                            <td className="px-2.5 py-3.5">
                               <p className="font-semibold text-[#1f2421]">{b.customerName}</p>
                               <p className="text-[11px] text-[#7a6f60] font-mono">{b.customerPhone}</p>
                             </td>
-                            <td className="px-4 py-3.5 font-medium text-[#1f2421]">
+                            <td className="px-2.5 py-3.5 font-medium text-[#1f2421]">
                               {b.hall?.name || brandSettings.hallName || "Chamkani Hall"}
                             </td>
-                            <td className="px-4 py-3.5 font-mono text-[#1f2421]">
+                            <td className="px-2.5 py-3.5 font-mono text-[#1f2421] whitespace-nowrap">
                               {b.eventDate}
                             </td>
-                            <td className="px-4 py-3.5 font-medium text-[#1f2421]">
+                            <td className="px-2.5 py-3.5 font-medium text-[#1f2421]">
                               {isNight ? "☾ Night" : "☼ Day"}
                             </td>
-                            <td className="px-4 py-3.5 font-semibold text-[#1f2421]">
+                            <td className="px-2.5 py-3.5 font-semibold text-[#1f2421] whitespace-nowrap">
                               PKR {Number(b.totalAmount || 0).toLocaleString()}
                             </td>
-                            <td className="px-4 py-3.5 text-[#7a6f60] text-[11px]">
+                            <td className="px-2.5 py-3.5 text-[#7a6f60] text-[11px]">
                               {deletedDateFormatted}
                             </td>
-                            <td className="px-4 py-3.5 text-right whitespace-nowrap">
+                            <td className="px-2.5 py-3.5 text-right whitespace-nowrap">
                               <div className="flex items-center justify-end gap-2">
                                 <button
                                   type="button"
@@ -1092,7 +1094,7 @@ export default function OwnerSettingsPage() {
                                   title="Permanently remove from database"
                                 >
                                   <Trash2 className="h-3.5 w-3.5" />
-                                  <span>Delete Forever</span>
+                                  <span>Delete</span>
                                 </button>
                               </div>
                             </td>
@@ -1155,11 +1157,12 @@ export default function OwnerSettingsPage() {
                 </div>
                 <h4 className="font-serif text-base text-[#1f2421] font-bold">Recycle Bin is Empty</h4>
                 <p className="text-xs text-[#7a6f60] max-w-sm mx-auto">
-                  When you delete any booked customer from the Bookings section, it will appear here. You can restore it anytime.
+                  Deleted bookings and customer ledgers appear here. You can restore them anytime.
                 </p>
               </div>
             )}
           </div>
+          )}
         </div>
       )}
         </div>

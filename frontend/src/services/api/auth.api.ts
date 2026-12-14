@@ -1,4 +1,5 @@
 import api from "./axios";
+import { getRefreshToken } from "@/lib/session";
 
 export interface User {
   id: string;
@@ -30,7 +31,7 @@ export const authApi = {
   },
 
   async login(data: { email: string; password: string }) {
-    return api.post<{ user: User; token: string }>("/auth/login", data);
+    return api.post<{ user: User; token: string; refreshToken: string }>("/auth/login", data);
   },
 
   async me() {
@@ -38,11 +39,7 @@ export const authApi = {
   },
 
   async logout() {
-    return api.post("/auth/logout");
-  },
-
-  async refresh() {
-    return api.post<{ token: string }>("/auth/refresh");
+    return api.post("/auth/logout", { refreshToken: getRefreshToken() ?? undefined });
   },
 
   async changePassword(data: { currentPassword: string; newPassword: string }) {

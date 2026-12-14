@@ -1,7 +1,7 @@
 import { prisma } from "../config/prisma.js";
 import { BookingStatus, PaymentMethod, PaymentStatus, Prisma, HallStatus } from "@prisma/client";
 import { AuthPayload } from "../types/user.types.js";
-import { computeBookingFinancials } from "../utils/financials.js";
+import { computeBookingFinancials, canDeleteBooking } from "../utils/financials.js";
 import { refundService } from "./refund.service.js";
 import {
   getKarachiDateString,
@@ -1060,6 +1060,9 @@ export class BookingService {
     if (booking.status === BookingStatus.BLOCKED) {
       throw new Error("Blocked dates should be reopened/unblocked rather than cancelled.");
     }
+    if (Number(booking.totalPaid) > 0 && Number(booking.remainingAmount) <= 0) {
+      throw new Error("This booking is fully paid, so it cannot be cancelled.");
+    }
 
     const reason =
       typeof payload === "string"
@@ -1415,7 +1418,7 @@ export class BookingService {
   async moveToRecycleBin(id: string, user: AuthPayload) {
     const booking = await prisma.booking.findUnique({
       where: { id },
-      include: { hall: true },
+      include: { hall: true, payments: true },
     });
 
     if (!booking) {
@@ -1424,6 +1427,10 @@ export class BookingService {
 
     if (isOwnerOrStaff(user) && booking.hall.ownerId !== getEffectiveOwnerId(user)) {
       throw new Error("Access denied: You do not own this hall booking.");
+    }
+
+    if (!canDeleteBooking(booking)) {
+      throw new Error("This booking has a payment, so it cannot be deleted. Only unpaid or cancelled bookings can be deleted.");
     }
 
     const updated = await prisma.booking.update({
@@ -1485,7 +1492,9 @@ export class BookingService {
 
     // Check if another active booking exists on the same hall/date/session
     const bookingSession = booking.notes?.includes("[SESSION:NIGHT]") ? "NIGHT" : "DAY";
-    const conflict = await prisma.booking.findFirst({
+    // Only a booking that holds the slot can clash; cancelled ones are just history
+    const holdsSlot = booking.status !== BookingStatus.CANCELLED && booking.status !== BookingStatus.EXPIRED;
+    const conflict = holdsSlot && await prisma.booking.findFirst({
       where: {
         hallId: booking.hallId,
         eventDate: booking.eventDate,
@@ -1534,6 +1543,10 @@ export class BookingService {
       throw new Error("Access denied.");
     }
 
+    if (!booking.isDeleted) {
+      throw new Error("Only bookings in the Recycle Bin can be permanently deleted.");
+    }
+
     // Cascade delete payments and history, and clean up orphaned customer
     const customerId = booking.customerId;
     await prisma.$transaction(async (tx) => {
@@ -1542,11 +1555,10 @@ export class BookingService {
       await tx.booking.delete({ where: { id } });
 
       if (customerId) {
-        const remainingActive = await tx.booking.count({
-          where: { customerId, isDeleted: false },
-        });
-        if (remainingActive === 0) {
-          await tx.customer.delete({ where: { id: customerId } }).catch(() => {});
+        // Count recycled bookings too: deleting a customer they still point to would fail
+        const remaining = await tx.booking.count({ where: { customerId } });
+        if (remaining === 0) {
+          await tx.customer.delete({ where: { id: customerId } });
         }
       }
     });
@@ -1585,7 +1597,7 @@ export class BookingService {
         if (isOwnerOrStaff(user)) {
           const ownerCustomers = await tx.customer.findMany({
             where: { ownerId: effectiveOwnerId },
-            include: { bookings: { where: { isDeleted: false } } },
+            include: { bookings: { select: { id: true } } },
           });
           const orphanIds = ownerCustomers.filter((c) => c.bookings.length === 0).map((c) => c.id);
           if (orphanIds.length > 0) {

@@ -108,3 +108,14 @@ export function useKarachiMidnightReset(
     };
   }, []);
 }
+
+/** Date filter value covering only today. */
+export function todayRange(): { startDate: string; endDate: string } {
+  const today = getKarachiToday();
+  return { startDate: today, endDate: today };
+}
+
+/** True when a date filter is set to exactly the given day. */
+export function isSingleDay(value: { startDate?: string; endDate?: string }, day: string): boolean {
+  return value.startDate === day && value.endDate === day;
+}

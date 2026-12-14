@@ -126,10 +126,12 @@ export class SettingsService {
 
   async getPublicSupport() {
     const settings = await this.getSystemSettings();
+    // Only show what the Super Admin really entered, never the sample values a new database starts with
+    const real = (value: string, sample: string) => (value === sample ? "" : value);
     return {
-      supportEmail: settings.supportEmail,
-      supportPhone: settings.supportPhone,
-      supportWhatsApp: settings.supportWhatsApp,
+      supportEmail: real(settings.supportEmail, DEFAULT_SYSTEM_SETTINGS.supportEmail),
+      supportPhone: real(settings.supportPhone, DEFAULT_SYSTEM_SETTINGS.supportPhone),
+      supportWhatsApp: real(settings.supportWhatsApp, DEFAULT_SYSTEM_SETTINGS.supportWhatsApp),
     };
   }
 

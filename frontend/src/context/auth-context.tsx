@@ -4,6 +4,7 @@ import React, { createContext, useContext, useEffect, useState, useCallback } fr
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { authApi, User } from "@/services/api/auth.api";
+import { SESSION_EXPIRED_EVENT, clearSession, getAccessToken, saveSession } from "@/lib/session";
 import { StaffPermission, userHasPermission } from "@/lib/permissions";
 
 export interface BrandSettings {
@@ -246,8 +247,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [syncSettingsForUser]);
 
   useEffect(() => {
+    // Sessions started before the gh_session marker existed still have their token stored
+    const token = getAccessToken();
+    if (token) saveSession(token);
     refreshUser();
   }, [refreshUser]);
+
+  // The refresh token no longer works: go to the sign-in page instead of showing errors
+  useEffect(() => {
+    const onExpired = () => {
+      queryClient.clear();
+      syncSettingsForUser(null);
+      setUser(null);
+      const path = window.location.pathname;
+      if (path.startsWith("/dashboard") || path.startsWith("/super-admin")) {
+        router.replace("/login");
+      }
+    };
+    window.addEventListener(SESSION_EXPIRED_EVENT, onExpired);
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
+  }, [queryClient, router, syncSettingsForUser]);
 
   const login = async (credentials: { email: string; password: string }) => {
     // Wipe previous user's React Query cache before switching accounts
@@ -255,14 +274,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const res = await authApi.login(credentials);
     const loggedUser = (res as any).user as User;
-    const token = (res as any).token as string;
+    const { token, refreshToken } = res as { token?: string; refreshToken?: string };
 
-    if (token) {
-      document.cookie = `auth_token=${token}; path=/; max-age=${60 * 60 * 24 * 7}; SameSite=Lax`;
-      if (typeof window !== "undefined") {
-        localStorage.setItem("auth_token", token);
-      }
-    }
+    if (token) saveSession(token, refreshToken);
 
     syncSettingsForUser(loggedUser);
     setUser(loggedUser);
@@ -275,9 +289,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // Continue cleanup on failure
     }
-    document.cookie = "auth_token=; path=/; max-age=0";
+    clearSession();
     if (typeof window !== "undefined") {
-      localStorage.removeItem("auth_token");
       localStorage.removeItem("owner_brand_settings");
       localStorage.removeItem("owner_session_settings");
     }

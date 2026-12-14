@@ -343,6 +343,12 @@ export class AuthService {
     await prisma.auditLog.create({ data: { userId, action: "PASSWORD_CHANGED" } });
   }
 
+  /** Sign out: the refresh token itself proves which session to end. */
+  async revokeSession(refreshToken: string): Promise<void> {
+    const saved = await prisma.refreshToken.findUnique({ where: { token: refreshToken } });
+    if (saved) await this.logout(saved.userId, refreshToken);
+  }
+
   async logout(userId: string, refreshToken?: string): Promise<void> {
     if (refreshToken) {
       await prisma.refreshToken.deleteMany({
